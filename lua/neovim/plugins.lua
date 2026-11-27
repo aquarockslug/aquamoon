@@ -15,10 +15,10 @@ local packages = {
 	"https://github.com/brianhuster/live-preview.nvim",
 	"https://github.com/nvim-neorg/neorg.git",
 	"https://github.com/juniorsundar/cling.nvim.git",
-	-- trial
-	"https://github.com/josstei/quill.nvim",
 	"https://github.com/nacro90/numb.nvim.git",
 	"https://github.com/nvim-zh/colorful-winsep.nvim.git",
+	-- trial
+	"https://github.com/josstei/quill.nvim",
 	"https://github.com/ldelossa/litee.nvim.git",
 	"https://github.com/harukikuri/todoage.nvim.git",
 	"https://github.com/willyelm/pulse.nvim.git",
@@ -62,6 +62,7 @@ function M.setup()
 	})
 	require("snipe").setup()
 	require("chainsaw").setup()
+	require("colorful-winsep").setup()
 	require("neogit").setup({})
 
 	vim.o.background = "dark"
