@@ -2,12 +2,12 @@
 directory = "~/.aquamoon/wallpapers"
 
 [wallpaper.default]
-path = "~/.aquamoon/wallpapers/nerv_grey.jpg"
+path = "~/.aquamoon/wallpapers/glowtime_dark.jpg"
 
 [theme]
 mode = "dark"
 source = "custom"
-custom_palette = "Circadia Forest"
+custom_palette = "Zephyr"
 
 [theme.templates]
 builtin_ids = ["gtk3", "gtk4", "qt"]

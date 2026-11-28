@@ -89,6 +89,7 @@ local function strip_ext(path)
 	return (path:match("^(.*)%.[%w]+$") or path)
 end
 
+-- TODO: use a toml library which allows writing
 -- Rewrite theme.toml in place, substituting palette and wallpaper lines.
 local function rewrite_toml(path, palette_name, wallpaper_path)
 	local f = io.open(path, "r")
@@ -111,7 +112,7 @@ local function rewrite_toml(path, palette_name, wallpaper_path)
 		if palette_name and line:match("^%s*custom_palette%s*=") then
 			out:write(string.format('custom_palette = "%s"\n', palette_name))
 		elseif wallpaper_path and line:match("^%s*path%s*=")
-				and line:find("~/.aquamoon/wallpapers/") then
+		    and line:find("~/.aquamoon/wallpapers/") then
 			out:write(string.format('path = "%s"\n', wallpaper_path))
 		else
 			out:write(line)
