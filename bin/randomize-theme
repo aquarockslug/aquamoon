@@ -1,66 +1,156 @@
-#!/bin/sh
-# Pick a random palette and wallpaper, then rewrite theme.toml so
-# noctalia loads a different theme on every session start.
-set -eu
+#!/usr/bin/env lua
+-- Pick a random palette and wallpaper, then rewrite theme.toml so
+-- noctalia loads a different theme on every session start.
 
-repo="${AQUAMOON_DIR:-$HOME/.aquamoon}"
-palette_dir="$repo/palettes"
-wallpaper_dir="$repo/wallpapers"
-theme_toml="$repo/toml/theme.toml"
+local lfs_ok, lfs = pcall(require, "lfs")
+if not lfs_ok then lfs = nil end
 
-# --- random palette ---
-if [ -d "$palette_dir" ]; then
-	palettes=$(find "$palette_dir" -maxdepth 1 -name '*.json' -type f)
-	if [ -n "$palettes" ]; then
-		pick=$(printf '%s\n' "$palettes" | shuf -n 1)
-		palette_name=$(basename "$pick" .json)
+-- Seed math.random from /dev/urandom when available for better randomness.
+local function seed_random()
+	local f = io.open("/dev/urandom", "rb")
+	if f then
+		local bytes = f:read(4)
+		f:close()
+		if bytes and #bytes == 4 then
+			local n = 0
+			for i = 1, 4 do
+				n = n * 256 + bytes:byte(i)
+			end
+			math.randomseed(n)
+			return
+		end
+	end
+	math.randomseed(os.time())
+end
+
+-- Shell-quote a path for safe embedding in popen() commands.
+local function shellquote(s)
+	return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+-- Collect entries from a directory matching an extension set, non-recursive.
+-- exts is a set like { [".json"] = true, ... }.
+local function list_files(dir, exts)
+	local entries = {}
+	if not lfs then
+		-- Fall back to `find` when luafilesystem is unavailable.
+		local ext_args = {}
+		for ext in pairs(exts) do
+			if #ext_args > 0 then
+				ext_args[#ext_args + 1] = "-o"
+			end
+			ext_args[#ext_args + 1] = "-name"
+			ext_args[#ext_args + 1] = shellquote("*" .. ext)
+		end
+		local cmd = string.format(
+			"find %s -maxdepth 1 -type f \\( %s \\) 2>/dev/null",
+			shellquote(dir),
+			table.concat(ext_args, " ")
+		)
+		local p = io.popen(cmd)
+		if p then
+			for line in p:lines() do
+				if line ~= "" then
+					entries[#entries + 1] = line
+				end
+			end
+			p:close()
+		end
 	else
-		palette_name=""
-	fi
-else
-	palette_name=""
-fi
+		for name in lfs.dir(dir) do
+			if name ~= "." and name ~= ".." then
+				local full = dir .. "/" .. name
+				local attr = lfs.attributes(full)
+				if attr and attr.mode == "file" then
+					local ext = name:match("(%.[%w]+)$")
+					if ext and exts[ext:lower()] then
+						entries[#entries + 1] = full
+					end
+				end
+			end
+		end
+	end
+	return entries
+end
 
-# --- random wallpaper ---
-if [ -d "$wallpaper_dir" ]; then
-	wallpapers=$(find "$wallpaper_dir" -maxdepth 1 -type f \
-		\( -name '*.jpg' -o -name '*.jpeg' -o -name '*.png' -o -name '*.webp' \))
-	if [ -n "$wallpapers" ]; then
-		wallpaper_pick=$(printf '%s\n' "$wallpapers" | shuf -n 1)
-		# Rewrite as ~/.aquamoon/... to match theme.toml conventions
-		wallpaper_path="~/.aquamoon/wallpapers/$(basename "$wallpaper_pick")"
-	else
-		wallpaper_path=""
-	fi
-else
-	wallpaper_path=""
-fi
+-- Pick a random element from a list, or nil if empty.
+local function pick_random(list)
+	if #list == 0 then return nil end
+	return list[math.random(#list)]
+end
 
-# --- rewrite theme.toml ---
-if [ ! -f "$theme_toml" ]; then
-	exit 0
-fi
+-- Extract the filename (no directory) from a path.
+local function basename(path)
+	return path:match("([^/]+)$") or path
+end
 
-tmp=$(mktemp)
-while IFS= read -r line; do
-	case "$line" in
-		custom_palette\ *=*)
-			if [ -n "$palette_name" ]; then
-				printf 'custom_palette = "%s"\n' "$palette_name"
-			else
-				printf '%s\n' "$line"
-			fi
-			;;
-		path\ *=*"~/.aquamoon/wallpapers/"*)
-			if [ -n "$wallpaper_path" ]; then
-				printf 'path = "%s"\n' "$wallpaper_path"
-			else
-				printf '%s\n' "$line"
-			fi
-			;;
-		*)
-			printf '%s\n' "$line"
-			;;
-	esac
-done < "$theme_toml" > "$tmp"
-mv "$tmp" "$theme_toml"
+-- Strip the file extension.
+local function strip_ext(path)
+	return (path:match("^(.*)%.[%w]+$") or path)
+end
+
+-- Rewrite theme.toml in place, substituting palette and wallpaper lines.
+local function rewrite_toml(path, palette_name, wallpaper_path)
+	local f = io.open(path, "r")
+	if not f then return end
+
+	local lines = {}
+	for line in f:lines() do
+		lines[#lines + 1] = line
+	end
+	f:close()
+
+	-- Write to a temp file in the same directory so rename(2) is atomic
+	-- even across filesystems (some mv implementations fall back to
+	-- copy+unlink, but a same-dir mktemp avoids that).
+	local dir = path:match("^(.*)/") or "."
+	local tmp = dir .. "/.theme.toml.tmp"
+	local out = assert(io.open(tmp, "w"))
+
+	for _, line in ipairs(lines) do
+		if palette_name and line:match("^%s*custom_palette%s*=") then
+			out:write(string.format('custom_palette = "%s"\n', palette_name))
+		elseif wallpaper_path and line:match("^%s*path%s*=")
+				and line:find("~/.aquamoon/wallpapers/") then
+			out:write(string.format('path = "%s"\n', wallpaper_path))
+		else
+			out:write(line)
+			out:write("\n")
+		end
+	end
+	out:close()
+
+	os.rename(tmp, path)
+end
+
+-- ---------------------------------------------------------------------------
+
+seed_random()
+
+local repo = os.getenv("AQUAMOON_DIR") or (os.getenv("HOME") .. "/.aquamoon")
+local palette_dir = repo .. "/palettes"
+local wallpaper_dir = repo .. "/wallpapers"
+local theme_toml = repo .. "/toml/theme.toml"
+
+-- Random palette (.json)
+local palette_name
+local palettes = list_files(palette_dir, { [".json"] = true })
+local chosen_palette = pick_random(palettes)
+if chosen_palette then
+	palette_name = basename(strip_ext(chosen_palette))
+end
+
+-- Random wallpaper (image)
+local wallpaper_path
+local wallpapers = list_files(wallpaper_dir, {
+	[".jpg"] = true,
+	[".jpeg"] = true,
+	[".png"] = true,
+	[".webp"] = true,
+})
+local chosen_wall = pick_random(wallpapers)
+if chosen_wall then
+	wallpaper_path = "~/.aquamoon/wallpapers/" .. basename(chosen_wall)
+end
+
+rewrite_toml(theme_toml, palette_name, wallpaper_path)

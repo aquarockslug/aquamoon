@@ -4,8 +4,12 @@ files = [
   "river-bindings.toml",
 ]
 
+[layout]
+gaps = 10
+smart-gaps = true
+
 [river_options]
-border-width = 2
+border-width = 4
 focus-follows-cursor = "normal"
 default-attach-mode = "bottom"
 border-color-focused = "0xb094e2"
@@ -13,8 +17,8 @@ border-color-unfocused = "0x92d3c5"
 set-repeat = [50, 300]
 
 [cursor]
-theme = "default"
-size = 24
+theme = "Bibata_Spirit"
+size = 28
 
 [window_rules.ssd]
 0 = "firefox"

@@ -192,7 +192,9 @@ local pointer_bindings = {}
 do
 	local maps = config.map or {}
 	for _, binding in ipairs((maps.normal or {}).bindings or {}) do
-		if binding.key == nil or xkbcommon.keysym(binding.key) == 0 then
+		if binding.key == nil then
+			warn("missing keysym in binding")
+		elseif xkbcommon.keysym(binding.key) == 0 then
 			warn("unknown keysym: " .. tostring(binding.key))
 		else
 			xkb_bindings[#xkb_bindings + 1] = {
@@ -300,6 +302,37 @@ if cursor_config.size then
 	ffi.C.setenv("XCURSOR_SIZE", tostring(cursor_config.size), 1)
 end
 
+local inifile = require("lib.inifile")
+
+-- Write GTK settings files to ensure GTK apps use the same cursor theme.
+-- This keeps them synchronized with aquamoon.toml cursor config.
+local function write_gtk_cursor_settings()
+	local cursor_theme = cursor_config.theme or "default"
+	local cursor_size = cursor_config.size or 24
+	local home = env.get("HOME") or ""
+	if home == "" then return end
+
+	for _, version in ipairs({ "3.0", "4.0" }) do
+		local config_dir = path.join(home, ".config", "gtk-" .. version)
+		local settings_file = path.join(config_dir, "settings.ini")
+
+		fs.mkdir(config_dir)
+
+		-- Load existing settings or create new
+		local data = inifile.load(settings_file) or {}
+		if not data.Settings then data.Settings = {} end
+
+		-- Update cursor settings
+		data.Settings["gtk-cursor-theme-name"] = cursor_theme
+		data.Settings["gtk-cursor-theme-size"] = cursor_size
+
+		-- Save
+		inifile.save(settings_file, data)
+	end
+end
+
+write_gtk_cursor_settings()
+
 local function spawn(shell_command)
 	if ffi.C.fork() == 0 then
 		ffi.C.signal(SIGCHLD, SIG_DFL)
@@ -341,6 +374,7 @@ local wm = {
 	seats = {},
 	windows = {},
 	view_tags = 1,
+	previous_view_tags = 1,
 	default_output = nil,
 	tiling = true,
 	next_window_seq = 0,
@@ -626,10 +660,17 @@ local layout_smart_gaps = layout_config["smart-gaps"] ~= false
 wm.tiling = layout_config.tiled ~= false
 
 local function window_output(window)
-	local cx = (window.x or 0) + (window.width or 0) / 2
-	local cy = (window.y or 0) + (window.height or 0) / 2
-	local o = output_at(cx, cy)
-	if o ~= nil then return o end
+	-- When a window hasn't been explicitly positioned yet (e.g. a newly
+	-- opened window in tiling mode), its x/y are nil and defaulting to 0
+	-- would map to whichever output contains the origin, which is wrong.
+	-- In that case, trust the output assigned at creation time (based on
+	-- cursor position) rather than the position-based lookup.
+	if window.x ~= nil and window.y ~= nil then
+		local cx = window.x + (window.width or 0) / 2
+		local cy = window.y + (window.height or 0) / 2
+		local o = output_at(cx, cy)
+		if o ~= nil then return o end
+	end
 
 	if window.output ~= nil and not window.output.removed then
 		return window.output
@@ -890,26 +931,36 @@ function LibinputDevice.listener:done()
 end
 
 ---- Tags -----------------------------
--- Find the highest active tag bit and cycle to the next or previous one.
+-- Cycle through tags 1-9 in order, wrapping around.
 local function cycle_tag(direction)
 	local tags = wm.view_tags
+	wm.previous_view_tags = tags
+
 	if tags == 0 then
-		return direction == "next" and 1 or 256
+		wm.view_tags = 1
+		return 1
 	end
-	local highest = 1
-	for i = 8, 0, -1 do
+
+	-- Find the current tag index (lowest bit position, 0-8)
+	local current = 0
+	for i = 0, 8 do
 		if (tags & (1 << i)) ~= 0 then
-			highest = 1 << i
+			current = i
 			break
 		end
 	end
-	if direction == "next" then
-		local n = highest << 1
-		return n > 256 and 1 or n
+
+	if direction == "previous" then
+		-- Cycle to previous tag (decrement, wrapping around)
+		current = (current - 1) % 9
 	else
-		local p = highest >> 1
-		return p == 0 and 256 or p
+		-- Cycle to next tag (increment, wrapping around)
+		current = (current + 1) % 9
 	end
+
+	local new_tags = 1 << current
+	wm.view_tags = new_tags
+	return new_tags
 end
 
 -- Return the adjacent output in the given direction from current.
@@ -1288,14 +1339,11 @@ function Seat:action(command)
 	end
 end
 
-local repeat_state = nil
-
 function Seat:start_repeat(binding, command)
 	if repeat_rate <= 0 then
 		return
 	end
-	repeat_state = {
-		seat = self,
+	self.repeat_state = {
 		binding = binding,
 		command = command,
 		interval = 1000 / repeat_rate,
@@ -1304,8 +1352,8 @@ function Seat:start_repeat(binding, command)
 end
 
 function Seat:stop_repeat(binding)
-	if repeat_state ~= nil and repeat_state.binding == binding then
-		repeat_state = nil
+	if self.repeat_state ~= nil and self.repeat_state.binding == binding then
+		self.repeat_state = nil
 	end
 end
 
@@ -1458,9 +1506,7 @@ end
 
 function Seat:maybe_destroy()
 	if self.removed then
-		if repeat_state ~= nil and repeat_state.seat == self then
-			repeat_state = nil
-		end
+		self.repeat_state = nil
 		for _, binding in ipairs(self.xkb_bindings) do
 			binding.obj:destroy()
 		end
@@ -1640,34 +1686,44 @@ end
 globals["river_window_manager_v1"]:add_listener(wm_handlers)
 
 local function repeat_tick()
-	if repeat_state == nil then
-		return
-	end
 	local now = monotonic_ms()
-	if now < repeat_state.next then
-		return
-	end
+	for _, seat in ipairs(wm.seats) do
+		if seat.repeat_state == nil then
+			goto continue
+		end
+		if now < seat.repeat_state.next then
+			goto continue
+		end
+		if seat.removed then
+			seat.repeat_state = nil
+			goto continue
+		end
 
-	local seat = repeat_state.seat
-	if seat.removed then
-		repeat_state = nil
-		return
+		seat.repeat_state.next = now + seat.repeat_state.interval
+		seat.pending_action = seat.repeat_state.command
+		globals["river_window_manager_v1"]:manage_dirty()
+		::continue::
 	end
-
-	repeat_state.next = now + repeat_state.interval
-	seat.pending_action = repeat_state.command
-	globals["river_window_manager_v1"]:manage_dirty()
 end
 
 local function repeat_timeout()
-	if repeat_state == nil then
+	local now = monotonic_ms()
+	local min_remaining = math.huge
+	for _, seat in ipairs(wm.seats) do
+		if seat.repeat_state ~= nil then
+			local remaining = seat.repeat_state.next - now
+			if remaining <= 0 then
+				return 0
+			end
+			if remaining < min_remaining then
+				min_remaining = remaining
+			end
+		end
+	end
+	if min_remaining == math.huge then
 		return -1
 	end
-	local remaining = repeat_state.next - monotonic_ms()
-	if remaining <= 0 then
-		return 0
-	end
-	return math.ceil(remaining)
+	return math.ceil(min_remaining)
 end
 
 local function event_loop()
