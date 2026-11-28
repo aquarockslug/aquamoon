@@ -21,8 +21,10 @@ local palette_colorschemes = {
 }
 
 local colorscheme_fonts = {
-	["flume-mira"] = "BigBlueTermPlus Nerd Font Mono",
-	["flume-opal"] = "BigBlueTermPlus Nerd Font Mono",
+	["flume-mira"] = "Lilex Nerd Font Mono",
+	["flume-opal"] = "lilex Nerd Font Mono",
+	["flume-dusk"] = "Lilex Nerd Font Mono",
+	["flume-mesa"] = "lilex Nerd Font Mono",
 	["moonfly"] = "BigBlueTermPlus Nerd Font Mono",
 	["archery"] = "BigBlueTermPlus Nerd Font Mono",
 	["zephyr"] = "BigBlueTermPlus Nerd Font Mono",

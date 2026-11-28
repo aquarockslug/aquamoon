@@ -226,7 +226,7 @@ local river_options = config.river_options or {}
 local border_width = number(river_options["border-width"])
 
 local function color(value)
-	local hex = tostring(value or "0xffffff"):gsub("^0[xX]", "")
+	local hex = tostring(value or "0xffffff"):gsub("^0[xX]", ""):gsub("^#", "")
 	local rgb = math.tointeger(tonumber(hex, 16)) or 0xffffff
 	local m = 0xffffffff / 0xff
 	return {
@@ -237,8 +237,46 @@ local function color(value)
 	}
 end
 
-local border_focused = color(river_options["border-color-focused"])
-local border_unfocused = color(river_options["border-color-unfocused"])
+-- Derive border colors from the current noctalia palette so they stay in sync
+-- when the palette changes (e.g. via bin/randomize-theme).  Falls back to the
+-- hardcoded values in aquamoon.toml when the palette cannot be loaded.
+local function load_palette_border()
+	local theme_path = path.join(repo, "toml", "theme.toml")
+	if not fs.exists(theme_path) then return nil, nil end
+
+	local ok, theme = pcall(toml.load_file, theme_path)
+	if not ok or type(theme) ~= "table" then return nil, nil end
+
+	local theme_section = theme.theme
+	if type(theme_section) ~= "table" then return nil, nil end
+
+	local palette_name = theme_section.custom_palette
+	if type(palette_name) ~= "string" or palette_name == "" then return nil, nil end
+
+	local mode = theme_section.mode or "dark"
+	local palette_path = path.join(repo, "palettes", palette_name .. ".json")
+	if not fs.exists(palette_path) then return nil, nil end
+
+	local pok, palette = pcall(json.load_file, palette_path)
+	if not pok or type(palette) ~= "table" then return nil, nil end
+
+	local colors = palette[mode]
+	if type(colors) ~= "table" then
+		-- Fall back to dark variant when the requested mode is missing
+		colors = palette.dark or palette.light
+	end
+	if type(colors) ~= "table" then return nil, nil end
+
+	local focused = colors.mPrimary
+	local unfocused = colors.mOutline
+	if type(focused) ~= "string" then focused = nil end
+	if type(unfocused) ~= "string" then unfocused = nil end
+	return focused, unfocused
+end
+
+local palette_focused, palette_unfocused = load_palette_border()
+local border_focused = color(palette_focused or river_options["border-color-focused"])
+local border_unfocused = color(palette_unfocused or river_options["border-color-unfocused"])
 
 local ffc = river_options["focus-follows-cursor"]
 local focus_follows_cursor = ffc == true or ffc == "normal" or ffc == "enabled"

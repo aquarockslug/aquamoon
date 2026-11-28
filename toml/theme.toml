@@ -2,12 +2,12 @@
 directory = "~/.aquamoon/wallpapers"
 
 [wallpaper.default]
-path = "~/.aquamoon/wallpapers/panther.png"
+path = "~/.aquamoon/wallpapers/nerv_grey.jpg"
 
 [theme]
 mode = "dark"
 source = "custom"
-custom_palette = "Circadia Plum"
+custom_palette = "Circadia Forest"
 
 [theme.templates]
 builtin_ids = ["gtk3", "gtk4", "qt"]
