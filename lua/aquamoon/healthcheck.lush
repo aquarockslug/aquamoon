@@ -1,5 +1,5 @@
 #!/usr/bin/env lush
--- aqua-doctor - quick health check for an Aquamoon installation.
+-- checkhealth - quick health check for an Aquamoon installation.
 
 local util = require("util")
 
