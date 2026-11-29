@@ -7,15 +7,21 @@ The vendored `wm/wm.lua` is a floating window manager forked from [tinyrwm](http
 ## Install
 
 ```sh
-sudo pacman -S river base-devel wayland-protocols noctalia neovide television bat ripgrep git wl-clipboard tree-sitter-cli cosmic-files cosmic-player cosmic-viewer starship tombi upower
+sudo pacman -S river base-devel wayland-protocols noctalia neovide television bat ripgrep git wl-clipboard tree-sitter-cli cosmic-files cosmic-player cosmic-viewer starship tombi upower eza dust duf fish meson ninja
 ```
 
-Optional: `noctalia-greeter` + `greetd`, `tofi` (AUR), `lua-language-server`.
+AUR packages (via paru):
+
+```sh
+paru -S tofi serein aurora streamtube flectar-mail apple_cursor
+```
+
+Optional: `noctalia-greeter` + `greetd`, `lua-language-server`, `firefox`, `gimp`, `mpv`, `qutebrowser`, `loupe`.
 
 Then from the repo:
 
 ```sh
-git clone --depth 1 git@github.com:aquarockslug/lush-unsafe.git lib/lush-unsafe
+git clone --depth 1 https://github.com/aquarockslug/lush-unsafe.git lib/lush-unsafe
 cp lib/lush-unsafe/lush bin/lush
 ./bin/lush setup.lush
 river

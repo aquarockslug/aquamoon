@@ -53,10 +53,14 @@ local runtime_deps = {
 	{ cmd = "cosmic-viewer", pkg = "cosmic-viewer" },
 	{ cmd = "starship",      pkg = "starship" },
 	{ cmd = "tombi",         pkg = "tombi" },
+	{ cmd = "eza",           pkg = "eza" },
+	{ cmd = "dust",          pkg = "dust" },
+	{ cmd = "duf",           pkg = "duf" },
+	{ cmd = "fish",          pkg = "fish" },
+	{ cmd = "tofi",          pkg = "tofi" },
 }
 
 local optional_deps = {
-	{ cmd = "tofi",                pkg = "tofi (AUR)" },
 	{ cmd = "noctalia-greeter",    pkg = "noctalia-greeter" },
 	{ cmd = "lua-language-server", pkg = "lua-language-server" },
 }
@@ -70,6 +74,11 @@ local function check_runtime_deps()
 	end
 	if not has_cmd("upower") and not fs.exists("/usr/lib/upowerd") then
 		missing[#missing + 1] = "upower"
+	end
+
+	-- Check for cursor theme
+	if not fs.exists("/usr/share/icons/macOS-White") then
+		missing[#missing + 1] = "apple_cursor (AUR)"
 	end
 
 	local missing_opt = {}
@@ -103,11 +112,11 @@ local function ensure_paru()
 end
 
 local function ensure_lush()
-	local lush_dir = path.join(lib_dir, "lush-unsafe")
+	local lush_dir = path.join(lib_dir, "lush")
 	local lush_bin = path.join(repo, "bin", "lush")
 
 	if not fs.is_dir(path.join(lush_dir, ".git")) then
-		if not run("git clone --depth 1 git@github.com:aquarockslug/lush-unsafe.git " .. quote(lush_dir)) then
+		if not run("git clone --depth 1 https://github.com/thiagomg/lush.git " .. quote(lush_dir)) then
 			return false
 		end
 	end
@@ -458,11 +467,22 @@ local function setup_session()
 	ensure_dir(noctalia_dir)
 	local noctalia_config = path.join(noctalia_dir, "config.toml")
 	fs.write_file(noctalia_config, '[include]\nfiles = ["' .. path.join(repo, "toml", "noctalia.toml") .. '"]\n')
-	link(path.join(repo, "palettes"), path.join(noctalia_dir, "palettes"))
+
+	-- Copy palettes directory instead of symlinking
+	local palettes_src = path.join(repo, "palettes")
+	local palettes_dest = path.join(noctalia_dir, "palettes")
+	if fs.is_dir(palettes_dest) then
+		run("rm -rf " .. quote(palettes_dest))
+	end
+	run("cp -r " .. quote(palettes_src) .. " " .. quote(palettes_dest))
 
 	link(repo, path.join(config_dir, "nvim"))
-	link(path.join(repo, "toml", "starship.toml"), path.join(config_dir, "starship.toml"))
-	link(path.join(repo, "lua", "haal-fetch.lua"), path.join(config_dir, "haal", "init.lua"))
+	-- Copy haal config instead of symlinking
+	local haal_dest = path.join(config_dir, "haal", "init.lua")
+	if fs.exists(haal_dest) then
+		fs.rm(haal_dest)
+	end
+	fs.copy(path.join(repo, "lua", "haal-fetch.lua"), haal_dest)
 
 	local tv_dir = path.join(config_dir, "television")
 	run("ln -sf " .. quote(path.join(repo, "toml", "television.toml")) .. " "

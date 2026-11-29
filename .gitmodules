@@ -1,0 +1,3 @@
+[submodule "lib/lush"]
+	path = lib/lush
+	url = https://github.com/thiagomg/lush.git

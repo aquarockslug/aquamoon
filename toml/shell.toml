@@ -2,11 +2,11 @@
 
 [aliases]
 # Colorized output
-ls = "exa --color=auto"
+ls = "eza --color=auto"
 grep = "grep --color=auto"
 ll = "ls -la"
 la = "ls -A"
-l = "clear && ls -CF"
+l = "clear && ls -F"
 cat = "bat"
 du = "dust"
 df = "duf"
@@ -35,6 +35,7 @@ EDITOR = "nvim"
 VISUAL = "nvim"
 PAGER = "less"
 LESSHISTFILE = "-"
+STARSHIP_CONFIG = "~/.aquamoon/toml/starship.toml"
 
 [env.paths]
 # Additional PATH entries (prepended to PATH)
