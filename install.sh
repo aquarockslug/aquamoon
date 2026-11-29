@@ -67,6 +67,7 @@ echo "Step 4: Building lush..."
 echo ""
 echo "Step 5: Running setup..."
 ./bin/lush ./sync.lush
+echo "AQUAMOON" > ~/.config/haal/logo.txt
 
 echo ""
 echo "=== Installation complete ==="

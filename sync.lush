@@ -102,14 +102,124 @@ local function install_fonts()
 	if has_cmd("fc-cache") then run("fc-cache -f " .. quote(fonts_dest)) end
 end
 
+-- cffi.so must be built against the same Lua version that LuSH embeds. Arch
+-- ships different `lua` versions over time, so never assume /usr/include/lua.h
+-- (or a hardcoded /usr/include/lua5.4) is the right header set: a mismatch
+-- looks like a successful install but crashes with "attempt to index a nil
+-- value" as soon as wm.lua requires cffi.
+
+local function lush_lua_version()
+	local lush_bin = path.join(repo, "bin", "lush")
+	if not fs.exists(lush_bin) then return nil end
+	local probe = path.join(os.mkdtemp(), "luversion.lush")
+	fs.write_file(probe, "io.write(_VERSION)\n")
+	local out = os.pipeline({ lush_bin, probe }) or ""
+	local major, minor = out:match("Lua%s+(%d+)%.(%d+)")
+	if major == nil then return nil end
+	return major .. "." .. minor
+end
+
+local function header_version(dir)
+	local header = path.join(dir, "lua.h")
+	if not fs.exists(header) then return nil end
+	local content = fs.read_file(header) or ""
+	local major = content:match("LUA_VERSION_MAJOR_N%s+(%d+)")
+	local minor = content:match("LUA_VERSION_MINOR_N%s+(%d+)")
+	if major == nil or minor == nil then
+		major = content:match('LUA_VERSION_MAJOR%s+"(%d+)"')
+		minor = content:match('LUA_VERSION_MINOR%s+"(%d+)"')
+	end
+	if major ~= nil and minor ~= nil then return major .. "." .. minor end
+	local num = tonumber(content:match("LUA_VERSION_NUM%s+(%d+)") or "")
+	if num ~= nil then return math.floor(num / 100) .. "." .. (num % 100) end
+	return content:match('LUA_VERSION%s+"Lua%s+(%d+%.%d+)"')
+end
+
+-- Return every header directory that matches, in preference order. Trying all
+-- of them (and probing the resulting module) keeps the install working even
+-- when a system has several Lua versions installed.
+local function matching_lua_headers(version)
+	local dirs = {}
+	local function add(dir)
+		if dir == nil or header_version(dir) ~= version then return end
+		for _, existing in ipairs(dirs) do
+			if existing == dir then return end
+		end
+		dirs[#dirs + 1] = dir
+	end
+
+	-- mlua copies the exact headers used to build LuSH into its OUT_DIR.
+	local lush_build = path.join(repo, "lib", "lush", "target")
+	if fs.is_dir(lush_build) then
+		local found = os.pipeline({ "sh", "-c",
+			"find " .. quote(lush_build) ..
+			" -path '*/mlua-sys/*/out/include/lua.h' -print 2>/dev/null | sort | head -n 1" }) or ""
+		local dir = (found:gsub("%s+$", "")):match("^(.*)/lua%.h$")
+		add(dir)
+	end
+
+	-- The cached mlua source is an equally exact match.
+	local cargo_home = env.get("CARGO_HOME")
+	if not cargo_home or cargo_home == "" then cargo_home = path.join(home, ".cargo") end
+	local registry = path.join(cargo_home, "registry", "src")
+	if fs.is_dir(registry) then
+		local found = os.pipeline({ "sh", "-c",
+			"find " .. quote(registry) .. " -path '*/lua-src-*/lua-" .. version ..
+			".*/lua.h' -print 2>/dev/null | sort | head -n 1" }) or ""
+		local dir = (found:gsub("%s+$", "")):match("^(.*)/lua%.h$")
+		add(dir)
+	end
+
+	for _, name in ipairs({ "lua" .. version:gsub("%.", ""), "lua-" .. version, "lua" .. version }) do
+		local flags = os.pipeline({ "sh", "-c",
+			"pkg-config --cflags-only-I " .. quote(name) .. " 2>/dev/null" }) or ""
+		local dir = flags:match("-I(%S+)")
+		add(dir)
+	end
+
+	local found = os.pipeline({ "sh", "-c",
+		"find /usr/include /usr/local/include -name lua.h -type f -print 2>/dev/null" }) or ""
+	for header in found:gmatch("[^\n]+") do
+		add(header:match("^(.*)/lua%.h$"))
+	end
+	return dirs
+end
+
+local function cffi_usable(cffi_so)
+	local lush_bin = path.join(repo, "bin", "lush")
+	if not fs.exists(cffi_so) or not fs.exists(lush_bin) then return false end
+	local probe = path.join(os.mkdtemp(), "probe.lush")
+	fs.write_file(probe, table.concat({
+		"local ok, ffi = pcall(require, 'cffi')",
+		"if not ok or type(ffi) ~= 'table' or type(ffi.new) ~= 'function' then os.exit(1) end",
+	}, "\n"))
+	local old_cpath = env.get("LUA_CPATH") or ""
+	env.set("LUA_CPATH", lib_dir .. "/?.so;;")
+	local ok = os.execute(quote(lush_bin) .. " --unsafe " .. quote(probe) ..
+		" >/dev/null 2>&1") == true
+	env.set("LUA_CPATH", old_cpath)
+	return ok
+end
+
 local function ensure_cffi_lua()
 	local cffi_so = path.join(lib_dir, "cffi.so")
-	if fs.exists(cffi_so) then return true end
+	if cffi_usable(cffi_so) then return true end
 	for _, tool in ipairs({ "gcc", "pkg-config", "meson", "ninja" }) do
 		if not has_cmd(tool) then
 			io.stderr:write("missing build tool: " .. tool .. " (sudo pacman -S base-devel meson ninja)\n")
 			return false
 		end
+	end
+	local version = lush_lua_version()
+	if version == nil then
+		io.stderr:write("could not determine LuSH's Lua version\n")
+		return false
+	end
+	local headers = matching_lua_headers(version)
+	if #headers == 0 then
+		io.stderr:write("could not find Lua " .. version .. " headers matching LuSH "
+			.. "(install the matching Lua development package or rebuild LuSH)\n")
+		return false
 	end
 	local cffi_dir = path.join(lib_dir, "cffi-lua")
 	if not fs.is_dir(path.join(cffi_dir, ".git")) then
@@ -117,19 +227,24 @@ local function ensure_cffi_lua()
 			return false
 		end
 	end
-	-- Clean build directory to ensure fresh build with correct flags
-	if fs.is_dir(path.join(cffi_dir, "build")) then
-		run("rm -rf " .. quote(path.join(cffi_dir, "build")))
+	for _, lua_inc in ipairs(headers) do
+		-- Clean the build directory so each attempt uses the selected headers.
+		if fs.is_dir(path.join(cffi_dir, "build")) then
+			run("rm -rf " .. quote(path.join(cffi_dir, "build")))
+		end
+		env.pushd(cffi_dir)
+		-- Build with custom Lua config to avoid linking against system liblua;
+		-- Lua symbols are resolved from the host (lush) at runtime.
+		local ok = run("meson setup build -Dtests=false -Dlua_version=custom -Dcpp_args="
+			.. quote("-I" .. lua_inc)) and run("ninja -C build")
+		env.popd()
+		if ok and fs.exists(path.join(cffi_dir, "build", "cffi.so")) then
+			fs.copy(path.join(cffi_dir, "build", "cffi.so"), cffi_so)
+			if cffi_usable(cffi_so) then return true end
+		end
 	end
-	env.pushd(cffi_dir)
-	-- Build with custom Lua config to avoid linking against system liblua
-	-- Lua symbols will be resolved from the host (lush) at runtime
-	local ok = run("meson setup build -Dtests=false -Dlua_version=custom -Dcpp_args=-I/usr/include/lua5.4")
-	    and run("ninja -C build")
-	env.popd()
-	if not ok or not fs.exists(path.join(cffi_dir, "build", "cffi.so")) then return false end
-	fs.copy(path.join(cffi_dir, "build", "cffi.so"), cffi_so)
-	return true
+	io.stderr:write("no Lua " .. version .. " headers produced a cffi module compatible with LuSH\n")
+	return false
 end
 
 local function install_xml2lua()
