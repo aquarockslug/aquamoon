@@ -1,0 +1,60 @@
+#!/usr/bin/env lush
+-- archive - pack and unpack .zip / .tar.zst files with LuSH.
+
+local function die(message)
+	io.stderr:write("archive: " .. tostring(message) .. "\n")
+	os.exit(1)
+end
+
+local args = {}
+for i = 1, #arg do args[i] = arg[i] end
+local command = table.remove(args, 1)
+
+local function usage()
+	print([[
+usage: archive <command> [arguments]
+
+  pack <archive.zip|archive.tar.zst> <path>...  create an archive
+  unpack <archive> [destination]                extract into a directory
+
+Directories are included recursively.
+]])
+end
+
+local function supported(path)
+	return path:endswith(".zip") or path:endswith(".tar.zst")
+end
+
+local function pack()
+	local dest = args[1]
+	if not dest or #args < 2 then die("usage: archive pack <archive> <path>...") end
+	if not supported(dest) then die("unsupported archive type: " .. dest) end
+	local sources = {}
+	for i = 2, #args do
+		if not fs.exists(args[i]) then die("no such path: " .. args[i]) end
+		sources[#sources + 1] = args[i]
+	end
+	local ok, err = pcall(files.compress, dest, table.unpack(sources))
+	if not ok then die("could not create " .. dest .. ": " .. tostring(err)) end
+	print("created " .. dest .. " (" .. #sources .. " paths)")
+end
+
+local function unpack()
+	local source = args[1]
+	local dest = args[2] or env.cwd()
+	if not source or not fs.exists(source) then die("usage: archive unpack <archive> [destination]") end
+	if not supported(source) then die("unsupported archive type: " .. source) end
+	fs.mkdir(dest)
+	local ok, err = pcall(files.decompress, source, dest)
+	if not ok then die("could not extract " .. source .. ": " .. tostring(err)) end
+	print("extracted " .. source .. " into " .. dest)
+end
+
+if command == "pack" then
+	pack()
+elseif command == "unpack" then
+	unpack()
+else
+	usage()
+	if command then die("unknown command: " .. command) end
+end

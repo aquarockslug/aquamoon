@@ -1,0 +1,80 @@
+#!/usr/bin/env lush
+-- aqua-doctor - quick health check for an Aquamoon installation.
+
+local util = require("util")
+
+local repo = util.repo()
+local config_dir = util.join(repo, "toml")
+local lib_dir = util.join(repo, "lib")
+local args = util.args()
+
+local quiet = false
+for _, arg in ipairs(args) do
+	if arg == "-q" or arg == "--quiet" then quiet = true end
+end
+
+local required = {
+	"river", "noctalia", "neovide", "tv", "bat", "rg", "git", "wl-copy",
+	"tree-sitter", "cosmic-files", "cosmic-player", "cosmic-viewer",
+	"starship", "tombi", "eza", "dust", "duf", "fish", "tofi",
+}
+
+local optional = { "noctalia-greeter", "lua-language-server" }
+
+local failures = 0
+
+local function report(ok, label, detail)
+	if ok then
+		if not quiet then print("[ OK ] " .. label) end
+	else
+		print("[FAIL] " .. label .. (detail and (" - " .. detail) or ""))
+		failures = failures + 1
+	end
+end
+
+local function heading(title)
+	if not quiet then print(title) end
+end
+
+local function check_commands()
+	heading("commands:")
+	for _, cmd in ipairs(required) do
+		report(util.has_cmd(cmd), cmd)
+	end
+	for _, cmd in ipairs(optional) do
+		if not util.has_cmd(cmd) and not quiet then print("[ -- ] " .. cmd .. " (optional)") end
+	end
+end
+
+local function check_files()
+	heading("installation:")
+	report(fs.exists(util.join(repo, "bin", "lush")), "lush binary", "run bin/build-lush.sh")
+	report(fs.exists(util.join(lib_dir, "cffi.so")), "cffi module", "run sync.lush")
+	report(fs.exists(util.join(lib_dir, "xml2lua.lua")), "xml2lua", "run sync.lush")
+	report(fs.exists(util.join(lib_dir, "wau-scanner.lua")), "wau scanner", "run sync.lush")
+	report(fs.exists(util.join(util.home(), ".aquamoon")), "~/.aquamoon link", "run sync.lush")
+	report(fs.exists(util.join(util.xdir("config"), "river", "init")), "river init", "run sync.lush")
+	report(fs.exists(util.join(util.xdir("config"), "noctalia", "config.toml")), "noctalia config", "run sync.lush")
+end
+
+local function check_configs()
+	heading("configuration:")
+	for _, file in ipairs(util.list(config_dir, { [".toml"] = true })) do
+		local ok, cfg = pcall(toml.load_file, file)
+		local detail = ok and nil or tostring(cfg)
+		report(ok, util.basename(file), detail)
+		if ok and cfg.include and cfg.include.files then
+			for _, included in ipairs(cfg.include.files) do
+				local found = fs.exists(util.expand(included, config_dir))
+				report(found, "  include: " .. included)
+			end
+		end
+	end
+end
+
+check_commands()
+check_files()
+check_configs()
+
+print(failures == 0 and "aquamoon looks healthy" or (failures .. " problem(s) found"))
+os.exit(failures == 0 and 0 or 1)

@@ -1,0 +1,177 @@
+#!/usr/bin/env lush
+-- aqua-config - inspect, validate and edit Aquamoon's TOML configuration.
+-- Keeps comments and formatting intact when setting a value.
+
+local util = require("util")
+
+local args = util.args()
+local command = table.remove(args, 1)
+
+local function usage()
+	print([[
+usage: aqua-config <command> [arguments]
+
+  list                    list files in ~/.aquamoon/toml
+  show <file>             print every key in a config file
+  get <file> <key.path>   print one value (dot-separated path)
+  set <file> <key.path> <toml-value>
+                          set one value, preserving comments
+  validate [file]         parse all configs (or one file)
+
+<file> may be a path, a name, or a name without the .toml extension.
+]])
+end
+
+local function serialize(value)
+	local kind = type(value)
+	if kind == "string" then return util.toml_string(value) end
+	if kind == "boolean" or kind == "number" then return tostring(value) end
+	if kind == "table" then
+		local parts = {}
+		if #value > 0 then
+			for _, item in ipairs(value) do parts[#parts + 1] = serialize(item) end
+			return "[ " .. table.concat(parts, ", ") .. " ]"
+		end
+		for _, key in ipairs(util.sorted_keys(value)) do
+			parts[#parts + 1] = key .. " = " .. serialize(value[key])
+		end
+		return "{ " .. table.concat(parts, ", ") .. " }"
+	end
+	util.die("cannot write a " .. kind .. " value to TOML")
+end
+
+local function render(value)
+	if value == nil then return "nil" end
+	if type(value) == "table" then
+		local parts = {}
+		for _, item in ipairs(value) do parts[#parts + 1] = render(item) end
+		if #parts > 0 then return table.concat(parts, " ") end
+		for _, key in ipairs(util.sorted_keys(value)) do
+			parts[#parts + 1] = key .. "=" .. render(value[key])
+		end
+		return "{" .. table.concat(parts, ", ") .. "}"
+	end
+	return tostring(value)
+end
+
+local function get_key(root, keypath)
+	local node = root
+	for part in keypath:gmatch("[^%.]+") do
+		if type(node) ~= "table" then return nil end
+		local key = tonumber(part)
+		if key == nil and part:startswith('"') and part:endswith('"') then
+			key = part:sub(2, -2)
+		end
+		if key == nil then key = part end
+		node = node[key]
+	end
+	return node
+end
+
+local function dump(table_value, indent, prefix)
+	for _, key in ipairs(util.sorted_keys(table_value)) do
+		local value = table_value[key]
+		local name = prefix and (prefix .. "." .. key) or key
+		if type(value) == "table" and #value > 0 then
+			local items = {}
+			for _, item in ipairs(value) do items[#items + 1] = render(item) end
+			print(indent .. name .. " = [" .. table.concat(items, ", ") .. "]")
+		elseif type(value) == "table" then
+			print(indent .. name)
+			dump(value, indent .. "  ", name)
+		else
+			print(indent .. name .. " = " .. render(value))
+		end
+	end
+end
+
+local function require_file(name)
+	local file = util.config_file(name)
+	if not file then util.die("no such config file: " .. tostring(name)) end
+	return file
+end
+
+local function cmd_list()
+	local config_dir = util.join(util.repo(), "toml")
+	for _, file in ipairs(util.list(config_dir, { [".toml"] = true })) do
+		print(util.basename(file))
+	end
+end
+
+local function cmd_show()
+	local file = require_file(args[1])
+	local ok, cfg = pcall(toml.load_file, file)
+	if not ok then util.die("could not parse " .. file .. ": " .. tostring(cfg)) end
+	print("# " .. file)
+	dump(cfg, "", nil)
+end
+
+local function cmd_get()
+	local file = require_file(args[1])
+	if not args[2] then util.die("usage: aqua-config get <file> <key.path>") end
+	local ok, cfg = pcall(toml.load_file, file)
+	if not ok then util.die("could not parse " .. file .. ": " .. tostring(cfg)) end
+	local value = get_key(cfg, args[2])
+	if value == nil then util.die("no such key: " .. args[2]) end
+	print(render(value))
+end
+
+local function cmd_set()
+	local file = require_file(args[1])
+	if not args[2] or args[3] == nil then
+		util.die("usage: aqua-config set <file> <key.path> <toml-value>")
+	end
+	local raw = table.concat(args, " ", 3)
+	local ok, parsed = pcall(toml.from_string, "value = " .. raw)
+	if not ok or type(parsed) ~= "table" or parsed.value == nil then
+		util.die("invalid TOML value: " .. raw)
+	end
+	util.set_toml_key(file, args[2], serialize(parsed.value))
+	print(util.basename(file) .. ": " .. args[2] .. " = " .. serialize(parsed.value))
+end
+
+local function cmd_validate()
+	local config_dir = util.join(util.repo(), "toml")
+	local files = #args > 0 and args or util.list(config_dir, { [".toml"] = true })
+	local failures = 0
+	for _, name in ipairs(files) do
+		local file = fs.exists(name) and name or util.config_file(name)
+		if not file then
+			print("FAIL " .. name .. ": missing file")
+			failures = failures + 1
+		else
+			local ok, cfg = pcall(toml.load_file, file)
+			if not ok then
+				print("FAIL " .. util.basename(file) .. ": " .. tostring(cfg))
+				failures = failures + 1
+			else
+				print("OK   " .. util.basename(file))
+				if cfg.include and cfg.include.files then
+					for _, included in ipairs(cfg.include.files) do
+						if not fs.exists(util.expand(included, config_dir)) then
+							print("FAIL   missing include: " .. included)
+							failures = failures + 1
+						end
+					end
+				end
+			end
+		end
+	end
+	if failures > 0 then util.die(failures .. " config problem(s) found") end
+end
+
+if not command or command == "-h" or command == "--help" or command == "help" then
+	usage()
+elseif command == "list" then
+	cmd_list()
+elseif command == "show" then
+	cmd_show()
+elseif command == "get" then
+	cmd_get()
+elseif command == "set" then
+	cmd_set()
+elseif command == "validate" then
+	cmd_validate()
+else
+	util.die("unknown command: " .. command .. " (try aqua-config --help)")
+end

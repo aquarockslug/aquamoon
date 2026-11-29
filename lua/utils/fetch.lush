@@ -1,0 +1,22 @@
+#!/usr/bin/env lush
+-- fetch - download a URL to a file with LuSH net.wget.
+
+local function die(message)
+	io.stderr:write("fetch: " .. tostring(message) .. "\n")
+	os.exit(1)
+end
+
+local url, output = arg[1], arg[2]
+if not url then
+	print("usage: fetch <url> [output-file]")
+	os.exit(1)
+end
+
+local ok, result
+if output then
+	ok, result = pcall(net.wget, url, output)
+else
+	ok, result = pcall(net.wget, url)
+end
+if not ok then die("download failed: " .. tostring(result)) end
+print("saved " .. tostring(result))

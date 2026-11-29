@@ -2,11 +2,11 @@
 
 [aliases]
 # Colorized output
-ls = "eza --color=auto"
-grep = "grep --color=auto"
+ls = "eza --color=auto --icons=auto"
+grep = "grep --color=auto --icons=auto"
 ll = "ls -la"
 la = "ls -A"
-l = "clear && ls -F"
+l = "clear && ls"
 cat = "bat"
 du = "dust"
 df = "duf"

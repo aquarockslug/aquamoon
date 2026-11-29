@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+self=$(readlink -f -- "$0")
+repo=$(dirname -- "$(dirname -- "$self")")
+AQUAMOON_DIR="$repo" exec "$repo/bin/lush" "$repo/lua/aquamoon/doctor.lush" -- "$@"

@@ -1,0 +1,69 @@
+#!/usr/bin/env lush
+-- procs - list running processes with LuSH os.proc_names.
+-- os.proc_exes is avoided here because it panics on processes without an exe;
+-- optional executable paths are read from /proc with os.pipeline instead.
+
+local function trim(s)
+	return tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function exe_for(pid)
+	local ok, result = pcall(os.pipeline, { "readlink", "-f", "/proc/" .. pid .. "/exe" })
+	if not ok then return "-" end
+	local path = trim(result)
+	return path ~= "" and path or "-"
+end
+
+local args = {}
+for i = 1, #arg do args[i] = arg[i] end
+
+if args[1] == "help" then
+	print("usage: procs [filter] [exe] | procs names")
+	os.exit(0)
+end
+
+local names_only, show_exe, filter = false, false, nil
+for _, value in ipairs(args) do
+	if value == "names" then
+		names_only = true
+	elseif value == "exe" then
+		show_exe = true
+	elseif not filter then
+		filter = value
+	end
+end
+
+local needle = filter and filter:lower() or nil
+local entries = {}
+for pid, name in pairs(os.proc_names() or {}) do
+	name = tostring(name)
+	if not needle or name:lower():find(needle, 1, true) then
+		entries[#entries + 1] = { pid = tostring(pid), name = name }
+	end
+end
+
+table.sort(entries, function(a, b)
+	if a.name == b.name then return tonumber(a.pid) < tonumber(b.pid) end
+	return a.name < b.name
+end)
+
+if names_only then
+	local seen = {}
+	for _, entry in ipairs(entries) do
+		if not seen[entry.name] then
+			seen[entry.name] = true
+			print(entry.name)
+		end
+	end
+else
+	local header = show_exe and "%-8s %-24s %s" or "%-8s %s"
+	print(string.format(header, "PID", "NAME", "EXECUTABLE"))
+	for _, entry in ipairs(entries) do
+		if show_exe then
+			print(string.format(header, entry.pid, entry.name, exe_for(entry.pid)))
+		else
+			print(string.format(header, entry.pid, entry.name))
+		end
+	end
+	print(#entries .. " process(es)")
+end

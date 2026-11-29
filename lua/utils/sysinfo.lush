@@ -1,0 +1,68 @@
+#!/usr/bin/env lush
+-- sysinfo - print a compact overview of the current machine.
+-- Uses os.pipeline for command output and os.name for platform checks.
+-- Missing commands are skipped instead of aborting the report.
+
+local function trim(s)
+	return tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function output(command)
+	local ok, result = pcall(os.pipeline, command)
+	if not ok then return "" end
+	return trim(result)
+end
+
+if arg[1] == "help" or arg[1] == "--help" then
+	print("usage: sysinfo [short]")
+	os.exit(0)
+end
+
+local short = arg[1] == "short"
+local rows = {}
+
+local function add(label, value)
+	rows[#rows + 1] = { label, tostring(value) }
+end
+
+local kernel = output({ "uname", "-sr" })
+local host = output({ "hostname" })
+local uptime = output({ "uptime", "-p" })
+
+add("os", os.name())
+add("kernel", kernel ~= "" and kernel or "unknown")
+add("hostname", host ~= "" and host or (env.get("HOSTNAME") or "unknown"))
+add("user", env.get("USER") or output({ "whoami" }))
+add("uptime", uptime ~= "" and uptime or "unknown")
+add("shell", env.get("SHELL") or "unknown")
+add("cwd", env.cwd() or "unknown")
+
+if os.name() == "linux" then
+	local memory = output({ "free", "-h" })
+	local disk = output({ "df", "-h", "/" })
+	local memory_line, disk_line = "", ""
+	for _, line in ipairs(string.split(memory, "\n", true)) do
+		if line:startswith("Mem:") then memory_line = line break end
+	end
+	for _, line in ipairs(string.split(disk, "\n", true)) do
+		if line:startswith("/") then disk_line = line break end
+	end
+	add("memory", memory_line ~= "" and memory_line or "unknown")
+	add("disk", disk_line ~= "" and disk_line or "unknown")
+end
+
+local process_count = 0
+for _ in pairs(os.proc_names() or {}) do process_count = process_count + 1 end
+add("processes", process_count)
+
+if short then
+	local values = {}
+	for _, row in ipairs(rows) do values[#values + 1] = row[2] end
+	print(table.concat(values, " | "))
+else
+	local width = 0
+	for _, row in ipairs(rows) do width = math.max(width, #row[1]) end
+	for _, row in ipairs(rows) do
+		print(row[1] .. string.rep(" ", width - #row[1]) .. " : " .. row[2])
+	end
+end

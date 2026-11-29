@@ -1,0 +1,121 @@
+#!/usr/bin/env lush
+-- aqua-theme - pick a palette and wallpaper for Noctalia.
+-- Replaces the plain-Lua randomize-theme helper with LuSH toml/fs helpers.
+
+local util = require("util")
+
+local repo = util.repo()
+local palette_dir = util.join(repo, "palettes")
+local wallpaper_dir = util.join(repo, "wallpapers")
+local theme_file = util.join(repo, "toml", "theme.toml")
+
+local image_exts = {
+	[".jpg"] = true, [".jpeg"] = true, [".png"] = true, [".webp"] = true,
+}
+
+local args = util.args()
+local command = table.remove(args, 1)
+
+local function usage()
+	print([[
+usage: aqua-theme [command] [arguments]
+
+  (no args)              pick a random palette and wallpaper
+  list                   show available palettes and wallpapers
+  status                 show the currently configured palette/wallpaper
+  palette <name>         select a palette by name
+  wallpaper <name>       select a wallpaper by file name
+]])
+end
+
+local function palettes()
+	local out = {}
+	for _, file in ipairs(util.list(palette_dir, { [".json"] = true })) do
+		out[#out + 1] = util.basename(file):gsub("%.json$", "")
+	end
+	return out
+end
+
+local function wallpapers()
+	local out = {}
+	for _, file in ipairs(util.list(wallpaper_dir, image_exts)) do
+		out[#out + 1] = util.basename(file)
+	end
+	return out
+end
+
+local function contains(list, value)
+	for _, item in ipairs(list) do
+		if item == value then return true end
+	end
+	return false
+end
+
+local function pick(list)
+	if #list == 0 then return nil end
+	return list[math.random(#list)]
+end
+
+-- Seed from the system RNG when available so repeated session starts differ.
+local seed = tonumber($(od -An -N4 -tu4 /dev/urandom)) or os.time()
+math.randomseed(seed)
+
+local function apply(palette, wallpaper)
+	if not fs.exists(theme_file) then util.die("missing " .. theme_file) end
+	if palette then
+		util.set_toml_key(theme_file, "theme.custom_palette", util.toml_string(palette))
+		print("palette: " .. palette)
+	end
+	if wallpaper then
+		util.set_toml_key(theme_file, "wallpaper.default.path",
+			util.toml_string("~/.aquamoon/wallpapers/" .. wallpaper))
+		print("wallpaper: " .. wallpaper)
+	end
+end
+
+local function cmd_list()
+	print("palettes:")
+	for _, name in ipairs(palettes()) do print("  " .. name) end
+	print("wallpapers:")
+	for _, name in ipairs(wallpapers()) do print("  " .. name) end
+end
+
+local function cmd_status()
+	local cfg = toml.load_file(theme_file)
+	local theme = cfg.theme or {}
+	local wp = cfg.wallpaper and cfg.wallpaper.default or {}
+	print("palette: " .. tostring(theme.custom_palette))
+	print("wallpaper: " .. tostring(wp.path))
+end
+
+local function cmd_palette()
+	local name = args[1]
+	if not name then util.die("usage: aqua-theme palette <name>") end
+	name = util.basename(name):gsub("%.json$", "")
+	if not contains(palettes(), name) then util.die("unknown palette: " .. name) end
+	apply(name, nil)
+end
+
+local function cmd_wallpaper()
+	local name = args[1]
+	if not name then util.die("usage: aqua-theme wallpaper <name>") end
+	name = util.basename(name)
+	if not contains(wallpapers(), name) then util.die("unknown wallpaper: " .. name) end
+	apply(nil, name)
+end
+
+if command == "-h" or command == "--help" or command == "help" then
+	usage()
+elseif not command or command == "random" then
+	apply(pick(palettes()), pick(wallpapers()))
+elseif command == "list" then
+	cmd_list()
+elseif command == "status" then
+	cmd_status()
+elseif command == "palette" then
+	cmd_palette()
+elseif command == "wallpaper" then
+	cmd_wallpaper()
+else
+	util.die("unknown command: " .. command .. " (try aqua-theme --help)")
+end

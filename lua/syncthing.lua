@@ -5,7 +5,7 @@ local function has_cmd(cmd)
 end
 
 local function is_running(proc_name)
-	for _, name in ipairs(os.proc_names() or {}) do
+	for _, name in pairs(os.proc_names() or {}) do
 		if name == proc_name then
 			return true
 		end

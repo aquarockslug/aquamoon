@@ -1,0 +1,81 @@
+#!/usr/bin/env lush
+-- aqua-backup - snapshot and restore ~/.aquamoon/toml with LuSH archives.
+-- Uses os.pipeline for the timestamp and files.compress/decompress for archives.
+
+local util = require("util")
+
+local repo = util.repo()
+local config_dir = util.join(repo, "toml")
+local backup_dir = util.join(util.xdir("data"), "aquamoon", "backups")
+local args = util.args()
+local command = table.remove(args, 1)
+local stamp = util.trim($(date +%Y%m%d-%H%M%S))
+
+local function usage()
+	print([[
+usage: aqua-backup <command> [arguments]
+
+  save                    archive all toml configs with a timestamp
+  list                    list available archives
+  restore <name> [options] extract an archive back into toml/
+                          --dry-run lists files without writing them
+]])
+end
+
+local function archive_path(name)
+	return util.join(backup_dir, util.basename(name))
+end
+
+local function cmd_save()
+	fs.mkdir(backup_dir)
+	local sources = util.list(config_dir, { [".toml"] = true })
+	if #sources == 0 then util.die("no TOML files found in " .. config_dir) end
+	local archive = util.join(backup_dir, "aquamoon-" .. stamp .. ".tar.zst")
+	local ok, err = pcall(files.compress, archive, table.unpack(sources))
+	if not ok then util.die("archive failed: " .. tostring(err)) end
+	print("saved " .. #sources .. " files to " .. archive)
+end
+
+local function cmd_list()
+	for _, file in ipairs(util.list(backup_dir, { [".zip"] = true, [".zst"] = true })) do
+		print(util.basename(file))
+	end
+end
+
+local function cmd_restore()
+	local name = args[1]
+	if not name then util.die("usage: aqua-backup restore <name> [--dry-run]") end
+	local archive = archive_path(name)
+	if not fs.exists(archive) then util.die("no such archive: " .. name) end
+	local dry_run = false
+	for _, option in ipairs(args) do
+		if option == "--dry-run" then dry_run = true end
+	end
+
+	local temp = os.mkdtemp()
+	local ok, err = pcall(files.decompress, archive, temp)
+	if not ok then util.die("extract failed: " .. tostring(err)) end
+
+	local restored = util.list(temp, { [".toml"] = true })
+	for _, file in ipairs(restored) do
+		if dry_run then
+			print("would restore " .. util.basename(file))
+		else
+			fs.copy(file, config_dir)
+			print("restored " .. util.basename(file))
+		end
+	end
+	if #restored == 0 then util.warn("archive contains no TOML files") end
+end
+
+if not command or command == "-h" or command == "--help" or command == "help" then
+	usage()
+elseif command == "save" then
+	cmd_save()
+elseif command == "list" then
+	cmd_list()
+elseif command == "restore" then
+	cmd_restore()
+else
+	util.die("unknown command: " .. command .. " (try aqua-backup --help)")
+end

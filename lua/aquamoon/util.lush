@@ -1,0 +1,195 @@
+-- Shared helpers for Aquamoon's LuSH utilities.
+--
+-- Modules loaded through require() are plain Lua (LuSH only preprocesses the
+-- script it was launched with), so this file uses stock Lua syntax plus the
+-- globals LuSH installs: env, fs, path, os.pipeline, string.split, ...
+
+local M = {}
+
+local home = env.get("HOME") or ""
+
+local xdg_vars = {
+	config = { "XDG_CONFIG_HOME", ".config" },
+	data   = { "XDG_DATA_HOME", ".local/share" },
+	state  = { "XDG_STATE_HOME", ".local/state" },
+	cache  = { "XDG_CACHE_HOME", ".cache" },
+}
+
+function M.home()
+	return home
+end
+
+-- Absolute path to the Aquamoon checkout.
+function M.repo()
+	local dir = env.get("AQUAMOON_DIR")
+	if dir and dir ~= "" then return dir end
+	return path.join(home, ".aquamoon")
+end
+
+-- XDG base directory ("config", "data", "state" or "cache").
+function M.xdir(kind)
+	local spec = xdg_vars[kind]
+	local dir = spec and env.get(spec[1])
+	if dir and dir ~= "" then return dir end
+	return path.join(home, spec and spec[2] or "")
+end
+
+function M.join(...)
+	return path.join(...)
+end
+
+-- Expand a leading ~ and $VARIABLES in a path from a config file, then
+-- resolve relative paths against base (usually the toml directory).
+function M.expand(p, base)
+	if not p then return p end
+	if p:startswith("~/") then p = path.join(home, p:sub(3)) end
+	p = p:gsub("%$%w+", function(name) return env.get(name:sub(2)) or "" end)
+	p = p:gsub("%${([%w_]+)}", function(name) return env.get(name) or "" end)
+	if base and not p:startswith("/") then p = path.join(base, p) end
+	return p
+end
+
+function M.basename(p)
+	p = tostring(p)
+	return p:match("([^/]+)$") or p
+end
+
+function M.trim(s)
+	s = tostring(s or "")
+	s = s:gsub("^%s+", ""):gsub("%s+$", "")
+	return s
+end
+
+-- Shell-quote a single argument.
+function M.quote(s)
+	return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+function M.has_cmd(cmd)
+	return os.execute("command -v " .. cmd .. " >/dev/null 2>&1") == true
+end
+
+function M.run(cmd)
+	local ok = os.execute(cmd)
+	if not ok then io.stderr:write("failed: " .. cmd .. "\n") end
+	return ok
+end
+
+-- Run a single command (an argument table, not a shell string) and trim output.
+function M.output(cmd)
+	local ok, result = pcall(os.pipeline, cmd)
+	if not ok then return "" end
+	return M.trim(result)
+end
+
+-- Split text into lines, dropping a trailing newline.
+function M.lines(text)
+	text = tostring(text or "")
+	if text == "" then return {} end
+	if text:sub(-1) == "\n" then text = text:sub(1, -2) end
+	return string.split(text, "\n", true)
+end
+
+-- Sorted list of directory entries, optionally filtered by extension set
+-- (e.g. { [".toml"] = true }).
+function M.list(dir, extensions)
+	local ok, entries = pcall(fs.ls, dir)
+	if not ok then return {} end
+	local out = {}
+	for _, entry in ipairs(entries) do
+		local keep = true
+		if extensions then
+			local ext = entry:match("%.[^%.]+$") or ""
+			keep = extensions[ext] == true
+		end
+		if keep then out[#out + 1] = entry end
+	end
+	table.sort(out)
+	return out
+end
+
+function M.sorted_keys(t)
+	local keys = {}
+	for key in pairs(t or {}) do keys[#keys + 1] = tostring(key) end
+	table.sort(keys)
+	return keys
+end
+
+function M.toml_string(s)
+	return '"' .. tostring(s):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n") .. '"'
+end
+
+-- Set one TOML key by dotted path, leaving comments and other lines untouched.
+-- `raw` must already be a valid TOML value (e.g. util.toml_string("Zephyr")).
+function M.set_toml_key(file, keypath, raw)
+	local parts = string.split(keypath, ".", true)
+	local key = table.remove(parts)
+	local section = table.concat(parts, ".")
+	local content = fs.read_file(file) or ""
+	local lines = M.lines(content)
+	local out = {}
+	local escaped = (key:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1"))
+	local key_pattern = "^%s*[\"']?" .. escaped .. "[\"']?%s*="
+	local in_section = section == ""
+	local section_found = in_section
+	local done = false
+
+	for _, line in ipairs(lines) do
+		local header = line:match("^%s*%[([^%]]+)%]")
+		if header then
+			if in_section and not done then
+				out[#out + 1] = key .. " = " .. raw
+				done = true
+			end
+			in_section = header == section
+			if in_section then section_found = true end
+		end
+		if in_section and not done and not line:match("^%s*#") and line:match(key_pattern) then
+			out[#out + 1] = key .. " = " .. raw
+			done = true
+		else
+			out[#out + 1] = line
+		end
+	end
+
+	if not done then
+		if section ~= "" and not section_found then out[#out + 1] = "[" .. section .. "]" end
+		out[#out + 1] = key .. " = " .. raw
+	end
+
+	local body = table.concat(out, "\n")
+	if content:endswith("\n") then body = body .. "\n" end
+	if not fs.write_file(file, body) then M.die("could not write " .. file) end
+end
+
+function M.warn(message)
+	io.stderr:write("aquamoon: " .. tostring(message) .. "\n")
+end
+
+function M.die(message)
+	M.warn(message)
+	os.exit(1)
+end
+
+-- Arguments passed to the current script (arg[0] is the script path).
+function M.args()
+	local args = {}
+	for i = 1, #arg do args[#args + 1] = arg[i] end
+	return args
+end
+
+-- Resolve a config name ("theme", "theme.toml", or a path) to a real file.
+function M.config_file(name)
+	if not name or name == "" then return nil end
+	local candidate = name
+	if not fs.exists(candidate) then
+		candidate = M.join(M.repo(), "toml", name)
+		if not fs.exists(candidate) and not name:endswith(".toml") then
+			candidate = candidate .. ".toml"
+		end
+	end
+	if fs.exists(candidate) then return candidate end
+	return nil
+end
+
+return M

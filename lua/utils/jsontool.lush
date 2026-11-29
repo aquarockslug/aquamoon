@@ -1,0 +1,129 @@
+#!/usr/bin/env lush
+-- jsontool - inspect and edit JSON files from the shell.
+
+local function die(message)
+	io.stderr:write("jsontool: " .. tostring(message) .. "\n")
+	os.exit(1)
+end
+
+local args = {}
+for i = 1, #arg do args[i] = arg[i] end
+local command = table.remove(args, 1)
+
+local function usage()
+	print([[
+usage: jsontool <command> [arguments]
+
+  show <file>                      print all keys with indentation
+  get <file> <key.path>            print one value (dot-separated path)
+  set <file> <key.path> <json>     set one value (JSON syntax)
+  validate <file>                  check that a file is valid JSON
+
+set rewrites the file with json.save_file, so formatting is normalized.
+]])
+end
+
+local function render(value)
+	if type(value) == "table" then
+		local parts = {}
+		for _, item in ipairs(value) do parts[#parts + 1] = render(item) end
+		if #parts > 0 then return table.concat(parts, " ") end
+		local keys = {}
+		for key in pairs(value) do keys[#keys + 1] = tostring(key) end
+		table.sort(keys)
+		for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. render(value[key]) end
+		return "{" .. table.concat(parts, ", ") .. "}"
+	end
+	return tostring(value)
+end
+
+local function dump(value, indent)
+	if type(value) ~= "table" then
+		print(indent .. render(value))
+		return
+	end
+	local keys = {}
+	for key in pairs(value) do keys[#keys + 1] = tostring(key) end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local item = value[key]
+		if type(item) == "table" and #item == 0 then
+			print(indent .. key .. ":")
+			dump(item, indent .. "  ")
+		else
+			print(indent .. key .. ": " .. render(item))
+		end
+	end
+end
+
+local function load(file)
+	local ok, data = pcall(json.load_file, file)
+	if not ok then die("could not parse " .. file .. ": " .. tostring(data)) end
+	return data
+end
+
+local function get_key(root, keypath)
+	local node = root
+	for part in keypath:gmatch("[^%.]+") do
+		if type(node) ~= "table" then return nil end
+		local key = tonumber(part) or part
+		node = node[key]
+	end
+	return node
+end
+
+local function set_key(root, keypath, value)
+	local parts = {}
+	for part in keypath:gmatch("[^%.]+") do parts[#parts + 1] = part end
+	if #parts == 0 then die("empty key path") end
+	local node = root
+	for i = 1, #parts - 1 do
+		local key = tonumber(parts[i]) or parts[i]
+		if type(node[key]) ~= "table" then node[key] = {} end
+		node = node[key]
+	end
+	node[tonumber(parts[#parts]) or parts[#parts]] = value
+end
+
+local function cmd_show()
+	local file = args[1]
+	if not file then die("usage: jsontool show <file>") end
+	dump(load(file), "")
+end
+
+local function cmd_get()
+	local file, keypath = args[1], args[2]
+	if not file or not keypath then die("usage: jsontool get <file> <key.path>") end
+	local value = get_key(load(file), keypath)
+	if value == nil then die("no such key: " .. keypath) end
+	print(render(value))
+end
+
+local function cmd_set()
+	local file, keypath, raw = args[1], args[2], args[3]
+	if not file or not keypath or not raw then
+		die("usage: jsontool set <file> <key.path> <json>")
+	end
+	local ok, parsed = pcall(json.from_string, '{"value":' .. raw .. "}")
+	if not ok or type(parsed) ~= "table" then die("invalid JSON value: " .. raw) end
+	local data = load(file)
+	set_key(data, keypath, parsed.value)
+	json.save_file(file, data)
+	print(file .. ": " .. keypath .. " = " .. raw)
+end
+
+if command == "show" then
+	cmd_show()
+elseif command == "get" then
+	cmd_get()
+elseif command == "set" then
+	cmd_set()
+elseif command == "validate" then
+	local file = args[1]
+	if not file then die("usage: jsontool validate <file>") end
+	load(file)
+	print("OK " .. file)
+else
+	usage()
+	if command then die("unknown command: " .. command) end
+end
