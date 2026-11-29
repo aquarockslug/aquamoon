@@ -5,6 +5,10 @@ set -e
 # Change to the directory containing this script
 cd "$(dirname "$0")"
 
+# Get the repository root (parent of bin/)
+REPO_ROOT="$(cd .. && pwd)"
+cd "$REPO_ROOT"
+
 echo "Ensuring lush submodule exists..."
 
 # Initialize and update the lush submodule if needed
@@ -18,8 +22,8 @@ fi
 
 echo "Building lush..."
 
-# Build in release mode
-cargo build --release --manifest-path lib/lush/Cargo.toml
+# Build in release mode with dynamic symbol export for C module loading
+RUSTFLAGS="-C link-args=-Wl,--export-dynamic" cargo build --release --manifest-path lib/lush/Cargo.toml
 
 echo "Installing lush binary to ./bin..."
 

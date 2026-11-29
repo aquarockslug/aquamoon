@@ -1,0 +1,416 @@
+#!/usr/bin/env lush
+
+local lib_dir = path.join(env.cwd(), "lib")
+package.path = lib_dir .. "/?.lua;" .. lib_dir .. "/?/init.lua;" .. package.path
+local lume = require("lume")
+local repo = env.cwd()
+local home = env.get("HOME")
+
+local function quote(v) return "'" .. tostring(v):gsub("'", "'\\''") .. "'" end
+
+local function run(cmd)
+	local ok = os.execute(cmd)
+	if not ok then io.stderr:write("failed: " .. cmd .. "\n") end
+	return ok
+end
+
+local function ensure_dir(dir) if not fs.is_dir(dir) then fs.mkdir(dir) end end
+
+local function readlink(target)
+	return ((os.pipeline({ "readlink", "-f", target }) or ""):gsub("%s+$", ""))
+end
+
+local function has_cmd(cmd)
+	return os.execute("command -v " .. cmd .. " >/dev/null 2>&1") == true
+end
+
+local function link(target, link_path)
+	if not fs.exists(link_path) then run("ln -s " .. quote(target) .. " " .. quote(link_path)) end
+end
+
+local runtime_deps = {
+	{ "river", "river" }, { "noctalia", "noctalia" }, { "neovide", "neovide" },
+	{ "tv", "television" }, { "bat", "bat" }, { "rg", "ripgrep" }, { "git", "git" },
+	{ "wl-copy", "wl-clipboard" }, { "tree-sitter", "tree-sitter-cli" },
+	{ "cosmic-files", "cosmic-files" }, { "cosmic-player", "cosmic-player" },
+	{ "cosmic-viewer", "cosmic-viewer" }, { "starship", "starship" }, { "tombi", "tombi" },
+	{ "eza", "eza" }, { "dust", "dust" }, { "duf", "duf" }, { "fish", "fish" }, { "tofi", "tofi" },
+}
+
+local optional_deps = {
+	{ "noctalia-greeter", "noctalia-greeter" }, { "lua-language-server", "lua-language-server" },
+}
+
+local function check_runtime_deps()
+	local missing, missing_opt = {}, {}
+	for _, dep in ipairs(runtime_deps) do
+		if not has_cmd(dep[1]) then missing[#missing + 1] = dep[2] end
+	end
+	if not has_cmd("upower") and not fs.exists("/usr/lib/upowerd") then
+		missing[#missing + 1] = "upower"
+	end
+	if not fs.exists("/usr/share/icons/macOS-White") then
+		missing[#missing + 1] = "apple_cursor (AUR)"
+	end
+	for _, dep in ipairs(optional_deps) do
+		if not has_cmd(dep[1]) then missing_opt[#missing_opt + 1] = dep[2] end
+	end
+	if #missing_opt > 0 then
+		print("optional not installed: " .. table.concat(missing_opt, ", "))
+	end
+	if #missing > 0 then
+		io.stderr:write("missing dependencies: " .. table.concat(missing, ", ") .. "\n")
+		io.stderr:write("install with: sudo pacman -S " .. table.concat(missing, " ") .. "\n")
+		return false
+	end
+	return true
+end
+
+local function ensure_paru()
+	if has_cmd("paru") or not has_cmd("makepkg") then return true end
+	local build_dir = os.mkdtemp()
+	if not run("git clone --depth 1 https://aur.archlinux.org/paru-bin.git " .. quote(build_dir .. "/src")) then
+		return false
+	end
+	return run("cd " .. quote(build_dir .. "/src") .. " && makepkg -si --noconfirm")
+end
+
+local function ensure_lush()
+	local lush_dir, lush_bin = path.join(lib_dir, "lush"), path.join(repo, "bin", "lush")
+	if not fs.exists(path.join(lush_dir, ".git")) then
+		if not run("git clone --depth 1 https://github.com/thiagomg/lush.git " .. quote(lush_dir)) then
+			return false
+		end
+	end
+	if not fs.exists(lush_bin) then
+		fs.copy(path.join(lush_dir, "lush"), lush_bin)
+		run("chmod +x " .. quote(lush_bin))
+	end
+	return true
+end
+
+local function install_fonts()
+	local fonts_src = path.join(repo, "fonts")
+	if not fs.is_dir(fonts_src) then return end
+	local data_dir = env.get("XDG_DATA_HOME")
+	if not data_dir or data_dir == "" then data_dir = path.join(home, ".local", "share") end
+	local fonts_dest = path.join(data_dir, "fonts")
+	ensure_dir(fonts_dest)
+	for _, f in ipairs(fs.ls(fonts_src) or {}) do
+		if f:endswith(".otf") or f:endswith(".ttf") then fs.copy(f, fonts_dest) end
+	end
+	if has_cmd("fc-cache") then run("fc-cache -f " .. quote(fonts_dest)) end
+end
+
+local function ensure_cffi_lua()
+	local cffi_so = path.join(lib_dir, "cffi.so")
+	if fs.exists(cffi_so) then return true end
+	for _, tool in ipairs({ "gcc", "pkg-config", "meson", "ninja" }) do
+		if not has_cmd(tool) then
+			io.stderr:write("missing build tool: " .. tool .. " (sudo pacman -S base-devel meson ninja)\n")
+			return false
+		end
+	end
+	local cffi_dir = path.join(lib_dir, "cffi-lua")
+	if not fs.is_dir(path.join(cffi_dir, ".git")) then
+		if not run("git clone --depth 1 https://github.com/q66/cffi-lua.git " .. quote(cffi_dir)) then
+			return false
+		end
+	end
+	-- Clean build directory to ensure fresh build with correct flags
+	if fs.is_dir(path.join(cffi_dir, "build")) then
+		run("rm -rf " .. quote(path.join(cffi_dir, "build")))
+	end
+	env.pushd(cffi_dir)
+	-- Build with custom Lua config to avoid linking against system liblua
+	-- Lua symbols will be resolved from the host (lush) at runtime
+	local ok = run("meson setup build -Dtests=false -Dlua_version=custom -Dcpp_args=-I/usr/include/lua5.4")
+		and run("ninja -C build")
+	env.popd()
+	if not ok or not fs.exists(path.join(cffi_dir, "build", "cffi.so")) then return false end
+	fs.copy(path.join(cffi_dir, "build", "cffi.so"), cffi_so)
+	return true
+end
+
+local function install_xml2lua()
+	if fs.exists(path.join(lib_dir, "xml2lua.lua")) then return true end
+	local temp = os.mkdtemp()
+	if not run("git clone --depth 1 https://github.com/ManoelCampos/xml2lua.git " .. quote(temp .. "/src")) then
+		return false
+	end
+	ensure_dir(path.join(lib_dir, "xmlhandler"))
+	fs.copy(path.join(temp, "src", "xml2lua.lua"), path.join(lib_dir, "xml2lua.lua"))
+	fs.copy(path.join(temp, "src", "XmlParser.lua"), path.join(lib_dir, "XmlParser.lua"))
+	for _, f in ipairs(fs.ls(path.join(temp, "src", "xmlhandler")) or {}) do
+		fs.copy(f, path.join(lib_dir, "xmlhandler"))
+	end
+	return true
+end
+
+local function install_wau()
+	local wau_dir, scanner = path.join(lib_dir, "wau"), path.join(lib_dir, "wau-scanner.lua")
+	if fs.is_dir(wau_dir) and fs.exists(scanner) then return true end
+	local temp = os.mkdtemp()
+	if not run("git clone --depth 1 https://codeberg.org/firefly/wau.git " .. quote(temp .. "/src")) then
+		return false
+	end
+	run("cp -r " .. quote(path.join(temp, "src", "wau")) .. " " .. quote(lib_dir))
+	fs.copy(path.join(temp, "src", "wau-scanner.lua"), scanner)
+	return fs.is_dir(wau_dir)
+end
+
+local function generate_protocol_bindings()
+	local protocol_dir, lush_bin, scanner = path.join(repo, "wm", "protocol"),
+		path.join(repo, "bin", "lush"), path.join(lib_dir, "wau-scanner.lua")
+	env.set("LUA_CPATH", lib_dir .. "/?.so;;")
+	env.set("LUA_PATH", lib_dir .. "/?.lua;" .. lib_dir .. "/?/init.lua;;")
+	for _, f in ipairs(fs.ls(protocol_dir) or {}) do
+		if f:endswith(".xml") then
+			local out = f:gsub("%.xml$", ".lua")
+			if not run(quote(lush_bin) .. " " .. quote(scanner) .. " < " .. quote(f) .. " > " .. quote(out)) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local default_tv_theme = {
+	border_fg = "#44415a", text_fg = "#e0def4", dimmed_text_fg = "#908caa",
+	input_text_fg = "#ea9a97", result_count_fg = "#9ccfd8", result_name_fg = "#ea9a97",
+	result_line_number_fg = "#32758f", result_value_fg = "#e0def4", selection_fg = "#ea9a97",
+	selection_bg = "#393552", match_fg = "#9ccfd8", preview_title_fg = "#9ccfd8",
+	channel_mode_fg = "#232136", channel_mode_bg = "#ea9a97",
+	remote_control_mode_fg = "#232136", remote_control_mode_bg = "#9ccfd8",
+	action_picker_mode_fg = "#d0cdee", action_picker_mode_bg = "#32758f",
+}
+
+local function setup_shells()
+	local shell_toml_path = path.join(repo, "toml", "shell.toml")
+	if not fs.exists(shell_toml_path) then return true end
+	local cfg = toml.load_file(shell_toml_path)
+	local config_dir = env.get("XDG_CONFIG_HOME")
+	if not config_dir or config_dir == "" then config_dir = path.join(home, ".config") end
+
+	local function gen_bash()
+		local L = {}
+		lume.push(L, "# Generated from ~/.aquamoon/toml/shell.toml", "# Edit that file instead of this one", "",
+			"[[ $- != *i* ]] && return", "")
+		if cfg.aliases then
+			lume.push(L, "# Aliases")
+			for name, cmd in pairs(cfg.aliases) do
+				lume.push(L, string.format("alias %s='%s'", name, cmd:gsub("'", "'\\''")))
+			end
+			lume.push(L, "")
+		end
+		if cfg.env then
+			lume.push(L, "# Environment variables")
+			for name, value in pairs(cfg.env) do
+				if name ~= "paths" and type(value) == "string" then
+					lume.push(L, string.format('export %s="%s"', name, value))
+				end
+			end
+			lume.push(L, "")
+			if cfg.env.paths then
+				lume.push(L, "# PATH additions")
+				for p in pairs(cfg.env.paths) do lume.push(L, string.format('export PATH="%s:$PATH"', p)) end
+				lume.push(L, "")
+			end
+		end
+		if cfg.functions then
+			lume.push(L, "# Functions")
+			for name, fn in pairs(cfg.functions) do
+				if fn.description then lume.push(L, "# " .. fn.description) end
+				lume.push(L, name .. "() {", "    " .. fn.command, "}")
+			end
+			lume.push(L, "")
+		end
+		if cfg["shell-options"] then
+			lume.push(L, "# Shell options")
+			local opts = cfg["shell-options"]
+			if opts.set_options then
+				for _, o in ipairs(opts.set_options) do lume.push(L, "set -o " .. o) end
+			end
+			if opts.bash and opts.bash.shopt then
+				for _, o in ipairs(opts.bash.shopt) do lume.push(L, "shopt -s " .. o) end
+			end
+			lume.push(L, "")
+		end
+		if cfg.startup and cfg.startup.commands then
+			lume.push(L, "# Startup commands")
+			for _, cmd in ipairs(cfg.startup.commands) do lume.push(L, cmd) end
+			lume.push(L, "")
+		end
+		return table.concat(L, "\n")
+	end
+
+	local function gen_fish()
+		local L = {}
+		lume.push(L, "# Generated from ~/.aquamoon/toml/shell.toml", "# Edit that file instead of this one", "",
+			"if status is-interactive")
+		if cfg.aliases then
+			lume.push(L, "    # Aliases")
+			for name, cmd in pairs(cfg.aliases) do
+				lume.push(L, string.format("    alias %s '%s'", name, cmd:gsub("'", "'\\''")))
+			end
+			lume.push(L, "")
+		end
+		if cfg.env then
+			lume.push(L, "    # Environment variables")
+			for name, value in pairs(cfg.env) do
+				if name ~= "paths" and type(value) == "string" then
+					lume.push(L, string.format('    set -gx %s "%s"', name, value))
+				end
+			end
+			lume.push(L, "")
+			if cfg.env.paths then
+				lume.push(L, "    # PATH additions")
+				for p in pairs(cfg.env.paths) do lume.push(L, string.format('    fish_add_path %s', p)) end
+				lume.push(L, "")
+			end
+		end
+		if cfg.functions then
+			lume.push(L, "    # Functions")
+			for name, fn in pairs(cfg.functions) do
+				if fn.description then lume.push(L, "    # " .. fn.description) end
+				local cmd = fn.command:gsub("%$@", "$argv"):gsub("%$1", "$argv[1]")
+					:gsub("%$2", "$argv[2]"):gsub("%$3", "$argv[3]")
+				lume.push(L, "    function " .. name, "        " .. cmd, "    end")
+			end
+			lume.push(L, "")
+		end
+		lume.push(L, "end", "")
+		if cfg.startup and cfg.startup.fish and cfg.startup.fish.commands then
+			lume.push(L, "# Fish-specific startup")
+			for _, cmd in ipairs(cfg.startup.fish.commands) do lume.push(L, cmd) end
+		end
+		return table.concat(L, "\n")
+	end
+
+	local bashrc_path = path.join(home, ".bashrc")
+	fs.write_file(bashrc_path, gen_bash())
+	print("generated " .. bashrc_path)
+
+	local fish_dir = path.join(config_dir, "fish")
+	ensure_dir(fish_dir)
+	local fish_config_path = path.join(fish_dir, "config.fish")
+	fs.write_file(fish_config_path, gen_fish())
+	print("generated " .. fish_config_path)
+	return true
+end
+
+local function setup_session()
+	local default_repo = path.join(home, ".aquamoon")
+	if readlink(default_repo) ~= readlink(repo) then link(repo, default_repo) end
+	local config_dir = env.get("XDG_CONFIG_HOME")
+	if not config_dir or config_dir == "" then config_dir = path.join(home, ".config") end
+	for _, sub in ipairs({ "river", "haal", "television", "television/cable", "television/themes" }) do
+		ensure_dir(path.join(config_dir, sub))
+	end
+	local init_path = path.join(config_dir, "river", "init")
+	fs.write_file(init_path, "#!/bin/sh\nexec " .. quote(path.join(repo, "bin", "wm")) .. "\n")
+	run("chmod +x " .. quote(init_path) .. " " .. quote(path.join(repo, "bin", "wm"))
+		.. " " .. quote(path.join(repo, "bin", "haal")))
+	local state_dir = env.get("XDG_STATE_HOME")
+	if not state_dir or state_dir == "" then state_dir = path.join(home, ".local", "state") end
+	local noctalia_state = path.join(state_dir, "noctalia")
+	ensure_dir(noctalia_state)
+	local storage_key = path.join(noctalia_state, "storage.key")
+	if not fs.exists(storage_key) then
+		run("umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > "
+			.. quote(storage_key) .. " && echo >> " .. quote(storage_key))
+	end
+	local noctalia_dir = path.join(config_dir, "noctalia")
+	if readlink(noctalia_dir) == readlink(repo) then fs.rm(noctalia_dir, { recursive = true }) end
+	ensure_dir(noctalia_dir)
+	fs.write_file(path.join(noctalia_dir, "config.toml"),
+		'[include]\nfiles = ["' .. path.join(repo, "toml", "noctalia.toml") .. '"]\n')
+	local palettes_src, palettes_dest = path.join(repo, "palettes"), path.join(noctalia_dir, "palettes")
+	if fs.is_dir(palettes_dest) then fs.rm(palettes_dest, { recursive = true }) end
+	run("cp -r " .. quote(palettes_src) .. " " .. quote(palettes_dest))
+	link(repo, path.join(config_dir, "nvim"))
+	local haal_dest = path.join(config_dir, "haal", "init.lua")
+	if fs.exists(haal_dest) then fs.rm(haal_dest) end
+	fs.copy(path.join(repo, "lua", "haal-fetch.lua"), haal_dest)
+	local tv_dir = path.join(config_dir, "television")
+	run("ln -sf " .. quote(path.join(repo, "toml", "television.toml")) .. " " .. quote(path.join(tv_dir, "config.toml")))
+	for _, f in ipairs(fs.ls(path.join(repo, "cable")) or {}) do
+		if f:endswith(".toml") then
+			run("ln -sf " .. quote(f) .. " " .. quote(path.join(tv_dir, "cable", f:match("([^/]+)$"))))
+		end
+	end
+	local tv_theme = path.join(tv_dir, "themes", "noctalia.toml")
+	if not fs.exists(tv_theme) then toml.save_file(tv_theme, default_tv_theme) end
+	return true
+end
+
+local function setup_greeter()
+	if not has_cmd("noctalia-greeter") then return end
+	local user = env.get("GREETER_USER")
+	if not user or user == "" then
+		user = os.pipeline({ "noctalia-greeter-apply-appearance", "--print-greeter-user" }) or ""
+		user = user:gsub("%s+$", "")
+		if user == "" then user = "greeter" end
+	end
+	local login_user = env.get("SUDO_USER")
+	if not login_user or login_user == "" then login_user = env.get("USER") end
+	local dir, config, wallpaper = "/var/lib/noctalia-greeter",
+		path.join(repo, "toml", "noctalia-greeter.toml"),
+		path.join(repo, "wallpapers", "macos_tiger_grey.png")
+	local cmds = {
+		"install -d -m750 -o " .. quote(user) .. " -g " .. quote(user) .. " " .. quote(dir),
+		"install -Dm644 " .. quote(config) .. " " .. quote(path.join(dir, "greeter.toml")),
+		"install -Dm644 " .. quote(wallpaper) .. " " .. quote(path.join(dir, "wallpaper.png")),
+	}
+	if login_user and login_user ~= "" then
+		cmds[#cmds + 1] = "sed -i " .. quote('s/^default = "aqua"/default = "' .. login_user .. '"/')
+			.. " " .. quote(path.join(dir, "greeter.toml"))
+	end
+	cmds[#cmds + 1] = "chown " .. quote(user .. ":" .. user) .. " " .. quote(dir) .. " "
+		.. quote(path.join(dir, "greeter.toml")) .. " " .. quote(path.join(dir, "wallpaper.png"))
+	local fonts_src, sys_fonts = path.join(repo, "fonts"), "/usr/local/share/fonts/aquamoon"
+	if fs.is_dir(fonts_src) then
+		cmds[#cmds + 1] = "install -d -m755 " .. quote(sys_fonts)
+		cmds[#cmds + 1] = "install -m644 " .. quote(fonts_src) .. "/*.[to]tf " .. quote(sys_fonts) .. "/"
+		if has_cmd("fc-cache") then cmds[#cmds + 1] = "fc-cache -f " .. quote(sys_fonts) end
+	end
+	run("sudo sh -c " .. quote(table.concat(cmds, " && ")))
+end
+
+local function setup_greetd()
+	if not has_cmd("greetd") or not has_cmd("noctalia-greeter") then return end
+	local temp = "/tmp/aquamoon-greetd.toml"
+	fs.write_file(temp, table.concat({
+		"[terminal]", "vt = 1", "", "[default_session]",
+		'command = "/usr/bin/noctalia-greeter-session"', 'user = "greeter"', "",
+	}, "\n"))
+	local cmds = {
+		"useradd -r -s /usr/bin/nologin -d /var/lib/noctalia-greeter greeter 2>/dev/null || true",
+		"cp -a /etc/greetd/config.toml /etc/greetd/config.toml.bak 2>/dev/null || true",
+		"install -Dm644 " .. quote(temp) .. " /etc/greetd/config.toml",
+		"rm -f " .. quote(temp),
+	}
+	if not run("sudo sh -c " .. quote(table.concat(cmds, " && "))) then return end
+	if run("sudo systemctl enable greetd") then
+		print("greetd configured; restart it with: sudo systemctl restart greetd")
+	end
+end
+
+local function main()
+	if not check_runtime_deps() then return 1 end
+	ensure_paru()
+	install_fonts()
+	ensure_dir(lib_dir)
+	if not ensure_lush() then return 1 end
+	if not ensure_cffi_lua() or not install_xml2lua() or not install_wau() or not generate_protocol_bindings() then
+		return 1
+	end
+	setup_session()
+	setup_shells()
+	setup_greeter()
+	setup_greetd()
+	print("setup complete; start with: river")
+	return 0
+end
+
+os.exit(main())

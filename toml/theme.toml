@@ -7,7 +7,7 @@ path = "~/.aquamoon/wallpapers/glowtime_dark.jpg"
 [theme]
 mode = "dark"
 source = "custom"
-custom_palette = "Zephyr"
+custom_palette = "Flume Mira"
 
 [theme.templates]
 builtin_ids = ["gtk3", "gtk4", "qt"]
