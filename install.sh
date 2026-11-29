@@ -24,8 +24,9 @@ PACMAN_PKGS=(
     tombi upower eza dust duf fish meson ninja rust lua
 )
 
+# aurora, streamtube
 AUR_PKGS=(
-    tofi serein aurora flectar-mail apple_cursor
+    tofi serein-bin flectar-mail-bin apple_cursor
 )
 
 echo "Step 1: Installing pacman dependencies..."

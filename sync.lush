@@ -30,11 +30,11 @@ end
 
 local runtime_deps = {
 	{ "river", "river" }, { "noctalia", "noctalia" }, { "neovide", "neovide" },
-	{ "tv", "television" }, { "bat", "bat" }, { "rg", "ripgrep" }, { "git", "git" },
-	{ "wl-copy", "wl-clipboard" }, { "tree-sitter", "tree-sitter-cli" },
+	{ "tv",    "television" }, { "bat", "bat" }, { "rg", "ripgrep" }, { "git", "git" },
+	{ "wl-copy",      "wl-clipboard" }, { "tree-sitter", "tree-sitter-cli" },
 	{ "cosmic-files", "cosmic-files" }, { "cosmic-player", "cosmic-player" },
 	{ "cosmic-viewer", "cosmic-viewer" }, { "starship", "starship" }, { "tombi", "tombi" },
-	{ "eza", "eza" }, { "dust", "dust" }, { "duf", "duf" }, { "fish", "fish" }, { "tofi", "tofi" },
+	{ "eza",           "eza" }, { "dust", "dust" }, { "duf", "duf" }, { "fish", "fish" }, { "tofi", "tofi" },
 }
 
 local optional_deps = {
@@ -125,7 +125,7 @@ local function ensure_cffi_lua()
 	-- Build with custom Lua config to avoid linking against system liblua
 	-- Lua symbols will be resolved from the host (lush) at runtime
 	local ok = run("meson setup build -Dtests=false -Dlua_version=custom -Dcpp_args=-I/usr/include/lua5.4")
-		and run("ninja -C build")
+	    and run("ninja -C build")
 	env.popd()
 	if not ok or not fs.exists(path.join(cffi_dir, "build", "cffi.so")) then return false end
 	fs.copy(path.join(cffi_dir, "build", "cffi.so"), cffi_so)
@@ -161,7 +161,7 @@ end
 
 local function generate_protocol_bindings()
 	local protocol_dir, lush_bin, scanner = path.join(repo, "wm", "protocol"),
-		path.join(repo, "bin", "lush"), path.join(lib_dir, "wau-scanner.lua")
+	    path.join(repo, "bin", "lush"), path.join(lib_dir, "wau-scanner.lua")
 	env.set("LUA_CPATH", lib_dir .. "/?.so;;")
 	env.set("LUA_PATH", lib_dir .. "/?.lua;" .. lib_dir .. "/?/init.lua;;")
 	for _, f in ipairs(fs.ls(protocol_dir) or {}) do
@@ -176,13 +176,24 @@ local function generate_protocol_bindings()
 end
 
 local default_tv_theme = {
-	border_fg = "#44415a", text_fg = "#e0def4", dimmed_text_fg = "#908caa",
-	input_text_fg = "#ea9a97", result_count_fg = "#9ccfd8", result_name_fg = "#ea9a97",
-	result_line_number_fg = "#32758f", result_value_fg = "#e0def4", selection_fg = "#ea9a97",
-	selection_bg = "#393552", match_fg = "#9ccfd8", preview_title_fg = "#9ccfd8",
-	channel_mode_fg = "#232136", channel_mode_bg = "#ea9a97",
-	remote_control_mode_fg = "#232136", remote_control_mode_bg = "#9ccfd8",
-	action_picker_mode_fg = "#d0cdee", action_picker_mode_bg = "#32758f",
+	border_fg = "#44415a",
+	text_fg = "#e0def4",
+	dimmed_text_fg = "#908caa",
+	input_text_fg = "#ea9a97",
+	result_count_fg = "#9ccfd8",
+	result_name_fg = "#ea9a97",
+	result_line_number_fg = "#32758f",
+	result_value_fg = "#e0def4",
+	selection_fg = "#ea9a97",
+	selection_bg = "#393552",
+	match_fg = "#9ccfd8",
+	preview_title_fg = "#9ccfd8",
+	channel_mode_fg = "#232136",
+	channel_mode_bg = "#ea9a97",
+	remote_control_mode_fg = "#232136",
+	remote_control_mode_bg = "#9ccfd8",
+	action_picker_mode_fg = "#d0cdee",
+	action_picker_mode_bg = "#32758f",
 }
 
 local function setup_shells()
@@ -274,7 +285,7 @@ local function setup_shells()
 			for name, fn in pairs(cfg.functions) do
 				if fn.description then lume.push(L, "    # " .. fn.description) end
 				local cmd = fn.command:gsub("%$@", "$argv"):gsub("%$1", "$argv[1]")
-					:gsub("%$2", "$argv[2]"):gsub("%$3", "$argv[3]")
+				    :gsub("%$2", "$argv[2]"):gsub("%$3", "$argv[3]")
 				lume.push(L, "    function " .. name, "        " .. cmd, "    end")
 			end
 			lume.push(L, "")
@@ -331,9 +342,10 @@ local function setup_session()
 	link(repo, path.join(config_dir, "nvim"))
 	local haal_dest = path.join(config_dir, "haal", "init.lua")
 	if fs.exists(haal_dest) then fs.rm(haal_dest) end
-	fs.copy(path.join(repo, "lua", "haal-fetch.lua"), haal_dest)
+	fs.copy(path.join(repo, "lua", "haal-config.lua"), haal_dest)
 	local tv_dir = path.join(config_dir, "television")
-	run("ln -sf " .. quote(path.join(repo, "toml", "television.toml")) .. " " .. quote(path.join(tv_dir, "config.toml")))
+	run("ln -sf " ..
+		quote(path.join(repo, "toml", "television.toml")) .. " " .. quote(path.join(tv_dir, "config.toml")))
 	for _, f in ipairs(fs.ls(path.join(repo, "cable")) or {}) do
 		if f:endswith(".toml") then
 			run("ln -sf " .. quote(f) .. " " .. quote(path.join(tv_dir, "cable", f:match("([^/]+)$"))))
@@ -355,8 +367,8 @@ local function setup_greeter()
 	local login_user = env.get("SUDO_USER")
 	if not login_user or login_user == "" then login_user = env.get("USER") end
 	local dir, config, wallpaper = "/var/lib/noctalia-greeter",
-		path.join(repo, "toml", "noctalia-greeter.toml"),
-		path.join(repo, "wallpapers", "macos_tiger_grey.png")
+	    path.join(repo, "toml", "noctalia-greeter.toml"),
+	    path.join(repo, "wallpapers", "macos_tiger_grey.png")
 	local cmds = {
 		"install -d -m750 -o " .. quote(user) .. " -g " .. quote(user) .. " " .. quote(dir),
 		"install -Dm644 " .. quote(config) .. " " .. quote(path.join(dir, "greeter.toml")),
@@ -364,10 +376,10 @@ local function setup_greeter()
 	}
 	if login_user and login_user ~= "" then
 		cmds[#cmds + 1] = "sed -i " .. quote('s/^default = "aqua"/default = "' .. login_user .. '"/')
-			.. " " .. quote(path.join(dir, "greeter.toml"))
+		    .. " " .. quote(path.join(dir, "greeter.toml"))
 	end
 	cmds[#cmds + 1] = "chown " .. quote(user .. ":" .. user) .. " " .. quote(dir) .. " "
-		.. quote(path.join(dir, "greeter.toml")) .. " " .. quote(path.join(dir, "wallpaper.png"))
+	    .. quote(path.join(dir, "greeter.toml")) .. " " .. quote(path.join(dir, "wallpaper.png"))
 	local fonts_src, sys_fonts = path.join(repo, "fonts"), "/usr/local/share/fonts/aquamoon"
 	if fs.is_dir(fonts_src) then
 		cmds[#cmds + 1] = "install -d -m755 " .. quote(sys_fonts)
