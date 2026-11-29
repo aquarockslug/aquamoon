@@ -6,19 +6,9 @@ The vendored `wm/wm.lua` is a floating window manager forked from [tinyrwm](http
 
 ## Install
 
-```sh
-sudo pacman -S river base-devel wayland-protocols noctalia neovide television bat ripgrep git wl-clipboard tree-sitter-cli cosmic-files cosmic-player cosmic-viewer starship tombi upower eza dust duf fish meson ninja
-```
+Aquamoon currently targets Arch-based systems with `pacman` and `sudo`.
 
-AUR packages (via paru):
-
-```sh
-paru -S tofi serein aurora streamtube flectar-mail apple_cursor
-```
-
-Optional: `noctalia-greeter` + `greetd`, `lua-language-server`, `firefox`, `gimp`, `mpv`, `qutebrowser`, `loupe`.
-
-Then from the repo:
+From the repo:
 
 ```sh
 cd ~/.aquamoon
@@ -26,7 +16,9 @@ cd ~/.aquamoon
 river
 ```
 
-`install.sh` builds the LuSH interpreter (`bin/build-lush.sh`) and runs `sync.lush`. No luarocks required.
+`install.sh` is the only command needed for a first-time install. It installs required pacman packages (including `rust` and `lua`), ensures an AUR helper (`paru`/`yay`, bootstrapping `paru-bin` if needed), installs required AUR packages, builds the LuSH interpreter (`bin/build-lush.sh`), and runs `sync.lush`. No luarocks required.
+
+Optional packages you may want afterwards: `noctalia-greeter` + `greetd`, `lua-language-server`, `firefox`, `gimp`, `mpv`, `qutebrowser`, `loupe`.
 
 ## Config
 All configuration is done by editing files in the toml directory.

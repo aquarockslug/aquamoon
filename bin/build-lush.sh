@@ -22,6 +22,12 @@ fi
 
 echo "Building lush..."
 
+# Ensure Rust/Cargo is installed before building
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "Error: cargo is not installed. Install Rust/Cargo first (e.g. sudo pacman -S rust)." >&2
+    exit 1
+fi
+
 # Build in release mode with dynamic symbol export for C module loading
 RUSTFLAGS="-C link-args=-Wl,--export-dynamic" cargo build --release --manifest-path lib/lush/Cargo.toml
 
