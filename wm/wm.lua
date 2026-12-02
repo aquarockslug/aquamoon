@@ -622,13 +622,17 @@ function Window:manage()
 	local move = self.pointer_move_requested
 	if move ~= nil then
 		self.pointer_move_requested = nil
-		move.seat:pointer_move(self)
+		if move.seat ~= nil then
+			move.seat:pointer_move(self)
+		end
 	end
 
 	local resize = self.pointer_resize_requested
 	if resize ~= nil then
 		self.pointer_resize_requested = nil
-		resize.seat:pointer_resize(self, resize.edges)
+		if resize.seat ~= nil then
+			resize.seat:pointer_resize(self, resize.edges)
+		end
 	end
 end
 
@@ -671,15 +675,21 @@ function Window.listener:app_id(app_id)
 end
 
 function Window.listener:pointer_move_requested(seat)
-	self:get_user_data().pointer_move_requested = {
-		seat = seat:get_user_data(),
+	local window = self:get_user_data()
+	local s = seat:get_user_data()
+	if window == nil or s == nil then return end
+	window.pointer_move_requested = {
+		seat = s,
 	}
 end
 
 function Window.listener:pointer_resize_requested(seat, edges)
+	local window = self:get_user_data()
+	local s = seat:get_user_data()
+	if window == nil or s == nil then return end
 	local Edges = wau.river_window_v1.Edges
-	self:get_user_data().pointer_resize_requested = {
-		seat = seat:get_user_data(),
+	window.pointer_resize_requested = {
+		seat = s,
 		edges = {
 			left = (edges & Edges.LEFT) ~= 0,
 			right = (edges & Edges.RIGHT) ~= 0,
@@ -898,6 +908,10 @@ end
 
 function LibinputDevice:set(description, result)
 	local name = self.input ~= nil and self.input.name or "device"
+	if result == nil then
+		warn(("%s failed for %s (no result object)"):format(description, name))
+		return
+	end
 	result:add_listener {
 		["success"] = function() end,
 		["unsupported"] = function()
@@ -1566,9 +1580,12 @@ end
 
 function Seat.listener.pointer_enter(self, window)
 	local seat = self:get_user_data()
-	seat.hovered = window:get_user_data()
-	if focus_follows_cursor and seat.hovered.visible then
-		seat.focus_follow = seat.hovered
+	if seat == nil then return end
+	local hovered = window:get_user_data()
+	if hovered == nil then return end
+	seat.hovered = hovered
+	if focus_follows_cursor and hovered.visible then
+		seat.focus_follow = hovered
 		globals["river_window_manager_v1"]:manage_dirty()
 	end
 end
@@ -1698,7 +1715,9 @@ registry:add_listener {
 
 		local global = globals[iface]
 		if global ~= nil then
-			if iface == "river_input_manager_v1" then
+			if iface == "river_window_manager_v1" then
+				global:add_listener(wm_handlers)
+			elseif iface == "river_input_manager_v1" then
 				global:add_listener {
 					["input_device"] = function(_, obj)
 						InputDevice.create(obj)
@@ -1720,8 +1739,6 @@ display:roundtrip()
 for k in pairs(required_globals) do
 	assert(globals[k] ~= nil, ("wayland compositor does not support %s"):format(k))
 end
-
-globals["river_window_manager_v1"]:add_listener(wm_handlers)
 
 local function repeat_tick()
 	local now = monotonic_ms()
