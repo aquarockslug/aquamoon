@@ -2,7 +2,7 @@
 directory = "~/.aquamoon/wallpapers"
 
 [wallpaper.default]
-path = "~/.aquamoon/wallpapers/macos_tiger_grey.png"
+path = "~/.aquamoon/wallpapers/aurora.jpg"
 
 [theme]
 mode = "dark"
