@@ -47,7 +47,7 @@ for _, cmd in ipairs({ "neovide", "git", "rg", "bat", "tv", "wl-copy", "tree-sit
 end
 if #missing > 0 then
 	print("missing: " .. table.concat(missing, ", "))
-	print("Install with: sudo pkg add build-base git neovide television bat ripgrep wl-clipboard tree-sitter-cli starship tombi eza dust duf fish meson ninja rust lua foot")
+	print("Install with pkg/apk/apt-get (see README). Example: sudo pkg add build-base git neovide television bat ripgrep wl-clipboard tree-sitter-cli starship tombi eza dust duf fish meson ninja rust lua foot")
 end
 
 print("setup complete (unkernel/wland, minimal).")

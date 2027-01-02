@@ -6,17 +6,21 @@ This branch intentionally does **not** run `wm/wm.lua` (River). It only launches
 
 ## Packages
 
-This branch uses `pkg` only (no pacman/paru). It installs the previous essentials except cosmic packages:
-
-```sh
-sudo pkg add build-base git neovide television bat ripgrep wl-clipboard tree-sitter-cli starship tombi eza dust duf fish meson ninja rust lua foot
-```
-
-Or run:
+`install.sh` supports `pkg`, `apk`, or `apt-get` (no pacman/paru). It installs the essentials except cosmic packages.
 
 ```sh
 cd /path/to/aquamoon
 ./install.sh
+```
+
+Manual install examples:
+
+```sh
+# pkg / apk-based systems
+sudo pkg add build-base git neovide television bat ripgrep wl-clipboard tree-sitter-cli starship tombi eza dust duf fish meson ninja rust lua foot
+
+# apt-based systems (package names may vary)
+sudo apt-get update && sudo apt-get install -y build-essential git neovide bat ripgrep wl-clipboard starship eza dust duf fish meson ninja-build cargo lua5.4 foot
 ```
 
 ## Run
