@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  cat <<'EOF'
+usage: aqua-session [command] [args]
+
+  start             launch default app (neovide)
+  run <app|cmd...>  launch configured app name or a command
+  list              list configured apps
+  print             show session config
+
+Environment:
+  AQUAMOON_WLAND=0  run commands directly (no `wland` wrapper)
+EOF
+}
+
+cmd="${1:-start}"
+if [ "$#" -gt 0 ]; then shift; fi
+
+use_wland=1
+if [ "${AQUAMOON_WLAND:-}" = "0" ]; then
+  use_wland=0
+elif ! command -v wland >/dev/null 2>&1; then
+  use_wland=0
+fi
+
+run_cmd() {
+  if [ "$use_wland" -eq 1 ]; then
+    exec wland "$@"
+  else
+    exec "$@"
+  fi
+}
+
+case "$cmd" in
+  -h|--help|help) usage ;;
+  list)
+    echo "editor	neovide"
+    echo "terminal	foot"
+    ;;
+  print)
+    if [ "$use_wland" -eq 1 ]; then echo "launcher: wland"; else echo "launcher: direct"; fi
+    echo "default: editor=neovide"
+    ;;
+  start)
+    echo "aqua-session: starting neovide"
+    run_cmd neovide
+    ;;
+  run)
+    [ "$#" -gt 0 ] || { echo "usage: aqua-session run <app|cmd...>" >&2; exit 1; }
+    case "$1" in
+      editor|neovide) shift; run_cmd neovide "$@" ;;
+      terminal|foot) shift; run_cmd foot "$@" ;;
+      *) run_cmd "$@" ;;
+    esac
+    ;;
+  *)
+    echo "unknown command: $cmd" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

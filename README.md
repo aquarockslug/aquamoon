@@ -1,30 +1,55 @@
-# Aquamoon
+# Aquamoon (unkernel/wland branch, Alpine/minimal)
 
-Arch + river desktop configured with Lua and TOML. The floating WM in `wm/wm.lua` is forked from [tinyrwm](https://codeberg.org/river/tinyrwm); this repo adds TOML keybindings, tags, borders, window rules, themes, and shell/Neovim setup.
+Aquamoon config for running inside an [unkernel](./unkernel/) Linux guest (Alpine) with app windows shown by the **wland** browser compositor.
 
-## Install
+This branch intentionally does **not** run `wm/wm.lua` (River). It only launches guest Wayland apps via `wland`.
 
-Arch-based system, normal user with `sudo`:
+## Packages
+
+This branch uses `pkg` only (no pacman/paru). It installs the previous essentials except cosmic packages:
 
 ```sh
-cd ~/.aquamoon
-./install.sh
-river
+sudo pkg add build-base git neovide television bat ripgrep wl-clipboard tree-sitter-cli starship tombi eza dust duf fish meson ninja rust lua foot
 ```
 
-`install.sh` installs packages (including an AUR helper), builds LuSH, and runs `sync.lush` to generate dotfiles under `~/.config`. Optional extras: `noctalia-greeter`, `greetd`, `lua-language-server`.
+Or run:
+
+```sh
+cd /path/to/aquamoon
+./install.sh
+```
+
+## Run
+
+```sh
+./bin/aqua-session start          # starts neovide
+./bin/aqua-session run editor     # neovide
+./bin/aqua-session run terminal   # foot
+./bin/aqua-session list
+```
+
+Direct (no wland wrapper, for local testing outside unkernel):
+
+```sh
+AQUAMOON_WLAND=0 ./bin/aqua-session run neovide
+```
 
 ## Configure
 
-Edit `toml/*.toml`, then rerun `./bin/lush sync.lush` to regenerate dotfiles. Palettes and wallpapers live in `palettes/` and `wallpapers/`.
+Edit `toml/*.toml` (especially `toml/wland.toml`), then rerun:
+
+```sh
+./bin/lush sync.lush
+```
+
+Palettes and wallpapers live in `palettes/` and `wallpapers/`.
 
 ## Utilities
 
-Wrappers in `bin/` are on PATH after setup:
-
-- `aqua-config list|show|get|set|validate` — inspect or edit TOML, e.g. `aqua-config set aquamoon layout.gaps 16`
-- `aqua-theme [list|status|palette|wallpaper]` — pick or inspect a theme (random one is applied at login)
+- `aqua-config list|show|get|set|validate` — inspect or edit TOML
+- `aqua-theme [list|status|palette|wallpaper]` — pick or inspect a theme
 - `checkhealth [-q]` — check dependencies and configs
 - `aqua-backup save|list|restore` — snapshot and restore `toml/`
+- `aqua-session [start|run|list|print]` — launch guest apps for wland/unkernel
 
-General LuSH helpers are in `lua/utils/` (`archive`, `jsontool`, `procs`); run `bin/lush lua/utils/<name>.lush` with no args to see usage. Other entrypoints: `bin/haal` (launcher) and `bin/wm` (river WM).
+General LuSH helpers are in `lua/utils/` (`archive`, `jsontool`, `procs`); run `bin/lush lua/utils/<name>.lush` with no args to see usage.

@@ -1,0 +1,155 @@
+#!/usr/bin/env lush
+-- Aquamoon session launcher for unkernel/wland.
+-- This branch does not run wm.lua / River. Instead it launches apps as
+-- Wayland clients; when running inside unkernel's browser desktop, wland's
+-- compositor (page-side) presents each app window.
+
+local util = require("util")
+
+local args = util.args()
+local command = table.remove(args, 1) or "start"
+
+local function usage()
+	print([[usage: aqua-session [command] [args]
+
+  start             launch configured autostart apps (default)
+  run <app|cmd...>  launch one app by name from toml/wland.toml, or a command
+  list              list configured apps
+  print             show resolved session config
+
+Environment:
+  AQUAMOON_WLAND=0  run commands directly (no `wland` wrapper)
+  AQUAMOON_DIR      aquamoon repo directory
+]])
+end
+
+local function load_config()
+	local file = util.join(util.repo(), "toml", "aquamoon.toml")
+	local ok, cfg = pcall(toml.load_file, file)
+	if not ok then util.die("could not parse " .. file .. ": " .. tostring(cfg)) end
+	return cfg
+end
+
+local function as_list(v)
+	if type(v) ~= "table" then return {} end
+	if #v > 0 then return v end
+	return {}
+end
+
+local function sh_quote(s)
+	return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function argv_to_shell(argv)
+	local parts = {}
+	for _, v in ipairs(argv) do parts[#parts + 1] = sh_quote(v) end
+	return table.concat(parts, " ")
+end
+
+local function use_wland(cfg)
+	if (os.getenv("AQUAMOON_WLAND") or "") == "0" then return false end
+	local session = cfg.session or {}
+	if session.launcher == "direct" then return false end
+	if session.launcher == "wland" then return true end
+	-- Default to wland when available.
+	return util.has_cmd("wland")
+end
+
+local function launch(argv, background)
+	if type(argv) ~= "table" or #argv == 0 then return false end
+	local cmd = argv_to_shell(argv)
+	if background then cmd = cmd .. " >/dev/null 2>&1 &" end
+	local ok = os.execute(cmd)
+	return ok == true
+end
+
+local function wrap_for_wland(argv, cfg)
+	local wrapped = { "wland" }
+	for _, v in ipairs(argv) do wrapped[#wrapped + 1] = v end
+	return wrapped
+end
+
+local function resolve_app(cfg, name)
+	local apps = cfg.apps or {}
+	local v = apps[name]
+	if type(v) == "table" and #v > 0 then return v end
+	return nil
+end
+
+local function run_argv(argv, cfg, background)
+	if use_wland(cfg) then argv = wrap_for_wland(argv, cfg) end
+	if not launch(argv, background) then
+		io.stderr:write("aqua-session: failed to launch: " .. argv_to_shell(argv) .. "\n")
+		return false
+	end
+	return true
+end
+
+local function cmd_list(cfg)
+	local apps = cfg.apps or {}
+	local names = util.sorted_keys(apps)
+	for _, name in ipairs(names) do
+		local argv = apps[name]
+		if type(argv) == "table" then
+			print(name .. "\t" .. argv_to_shell(argv))
+		end
+	end
+end
+
+local function cmd_print(cfg)
+	print("launcher: " .. (use_wland(cfg) and "wland" or "direct"))
+	local term = (cfg.session or {}).terminal or "foot"
+	print("terminal: " .. term)
+	print("apps:")
+	cmd_list(cfg)
+end
+
+local function cmd_run(cfg, name_or_argv)
+	if #name_or_argv == 0 then util.die("usage: aqua-session run <app|cmd...>") end
+	local argv = resolve_app(cfg, name_or_argv[1])
+	if not argv then
+		argv = name_or_argv
+	end
+	local ok = run_argv(argv, cfg, false)
+	if not ok then os.exit(1) end
+end
+
+local function cmd_start(cfg)
+	local autostart = cfg.autostart or {}
+	local items = as_list(autostart.apps)
+	if #items == 0 then
+		-- fallback: startup table from legacy config or terminal
+		local term = ((cfg.session or {}).terminal) or "foot"
+		items = { term }
+	end
+	for _, item in ipairs(items) do
+		local argv = nil
+		if type(item) == "string" then
+			argv = resolve_app(cfg, item) or { item }
+		elseif type(item) == "table" then
+			argv = item
+		end
+		if argv then
+			-- launch all but keep process alive briefly; wland starts relay client per command
+			run_argv(argv, cfg, true)
+		end
+	end
+	-- Keep session script alive when used as a simple entrypoint.
+	print("aqua-session: started " .. tostring(#items) .. " app(s)")
+end
+
+local cfg = load_config()
+
+if command == "-h" or command == "--help" or command == "help" then
+	usage()
+elseif command == "start" then
+	cmd_start(cfg)
+elseif command == "list" then
+	cmd_list(cfg)
+elseif command == "print" then
+	cmd_print(cfg)
+elseif command == "run" then
+	cmd_run(cfg, args)
+else
+	util.die("unknown command: " .. command .. " (try --help)")
+end

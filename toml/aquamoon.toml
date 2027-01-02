@@ -1,48 +1,12 @@
 [include]
 files = [
   "inputs.toml",
-  "river-bindings.toml",
+  "wland.toml",
 ]
-
-[layout]
-gaps = 12
-smart-gaps = true
-
-[river_options]
-border-width = 6
-focus-follows-cursor = "normal"
-default-attach-mode = "bottom"
-set-repeat = [50, 300]
 
 [cursor]
 theme = "macOS-White"
 size = 28
 
 [window_rules.ssd]
-0 = "firefox"
-1 = "gimp"
-2 = "neovide"
-3 = "mpv"
-4 = "qutebrowser"
-5 = "loupe"
-
-[tofi]
-font = "Lilex Nerd Font Mono"
-font-size = 14
-width = "50%"
-height = "50%"
-prompt-text = "󰈿_"
-background-color = "2a2a3a"
-text-color = "92d3c5"
-border-color = "92d3c5"
-selection-color = "b094e2"
-border-width = 2
-outline-width = 0
-text-cursor = "true"
-result-spacing = 9
-anchor = "center"
-
-[startup]
-0 = ["command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP"]
-1 = ["$AQUAMOON_DIR/bin/aqua-theme"]
-2 = ["/usr/bin/env", "--default-signal=CHLD", "noctalia", "--daemon"]
+0 = "neovide"

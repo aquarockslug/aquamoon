@@ -6,3 +6,4 @@ lib/wau-scanner.lua
 lib/xml2lua.lua
 lib/xmlhandler
 lib/XmlParser.lua
+unkernel/

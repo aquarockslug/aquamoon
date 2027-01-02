@@ -1,0 +1,18 @@
+# Aquamoon on unkernel/wland.
+# The browser page (wland compositor) owns window management and keybindings.
+# This file configures what aquamoon launches inside the guest.
+
+[session]
+# "wland" runs each app as a Wayland window in the unkernel browser desktop.
+launcher = "wland"
+# Optional terminal command used for shell/app launch helpers.
+terminal = "neovide"
+
+# Apps available to launch (name = command argv).
+[apps]
+editor = ["neovide"]
+terminal = ["foot"]
+
+# Autostarted apps, in order. Use names from [apps] or full argv lists.
+[autostart]
+apps = ["editor"]

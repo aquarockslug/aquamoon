@@ -2,12 +2,12 @@
 directory = "~/.aquamoon/wallpapers"
 
 [wallpaper.default]
-path = "~/.aquamoon/wallpapers/aurora.jpg"
+path = "~/.aquamoon/wallpapers/panther.png"
 
 [theme]
 mode = "dark"
 source = "custom"
-custom_palette = "Bluloco Light"
+custom_palette = "Bluloco Dark"
 
 [theme.templates]
 builtin_ids = ["gtk3", "gtk4", "qt"]

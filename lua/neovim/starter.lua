@@ -19,7 +19,7 @@ function M.setup()
 	local s = require("mini.starter")
 	s.setup({
 		autoopen = true,
-		header = "        ☾\n     AQUAMOON\n river · lua · neovim",
+		header = "        ☾\n     AQUAMOON\n unkernel · wland · neovim",
 		footer = "",
 		items = {
 			{
@@ -29,7 +29,7 @@ function M.setup()
 			},
 			{
 				{ name = "Search files",       action = tv_channel("aquamoon"),            section = "Aquamoon" },
-				{ name = "River keybindings",  action = edit("toml/river-bindings.toml"),  section = "Aquamoon" },
+				{ name = "Wland session",      action = edit("toml/wland.toml"),           section = "Aquamoon" },
 				{ name = "Neovim keybindings", action = edit("toml/neovim-bindings.toml"), section = "Aquamoon" },
 				{ name = "Aquamoon options",   action = edit("toml/aquamoon.toml"),        section = "Aquamoon" },
 				{ name = "Noctalia options",   action = edit("toml/noctalia.toml"),        section = "Aquamoon" },

@@ -1,13 +1,12 @@
 #!/bin/sh
 set -eu
 
+# Aquamoon "wm" entrypoint for the unkernel/wland branch.
+# This branch does not run the River wm.lua client. The browser-side wland
+# compositor manages windows; this script launches configured guest apps.
+
 self=$(readlink -f -- "$0")
 repo=$(dirname -- "$(dirname -- "$self")")
-
 export AQUAMOON_DIR="$repo"
-export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-river}"
-export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
-export LUA_CPATH="$repo/lib/?.so;;"
-export LUA_PATH="$repo/lib/?.lua;$repo/lib/?/init.lua;$repo/?.lua;$repo/?/init.lua;$repo/lua/?.lua;;"
 
-exec "$repo/bin/lush" --unsafe "$repo/wm/wm.lua" "$@"
+exec "$repo/bin/aqua-session" start "$@"
